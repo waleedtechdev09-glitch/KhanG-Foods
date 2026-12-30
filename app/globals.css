@@ -260,6 +260,7 @@ button:disabled { cursor: not-allowed; }
 .receipt-brand { display: grid; justify-items: center; text-align: center; }
 .receipt-brand-mark { width: 32px; height: 32px; margin-bottom: 7px; overflow: hidden; border-radius: 10px; background-position: center; background-size: cover; }
 .receipt-logo { display: block; width: 52px; height: 52px; margin-bottom: 6px; border-radius: 7px; object-fit: contain; }
+.receipt-title { margin: 0 0 4px; color: #788078; font-size: 7px; font-weight: 700; letter-spacing: 1.1px; }
 .receipt-brand h2 { margin: 0; color: #28352e; font-family: Georgia, serif; font-size: 14px; font-weight: 700; letter-spacing: -.35px; }
 .receipt-brand p { margin: 4px 0 0; color: #879189; font-size: 7px; line-height: 1.4; }
 .receipt-dinein { margin-top: 9px; padding: 4px 7px; color: #168265; border: 1px solid #dcece3; border-radius: 4px; background: #f1f8f3; font-size: 7px; font-weight: 700; letter-spacing: .65px; }
@@ -289,7 +290,6 @@ button:disabled { cursor: not-allowed; }
 .receipt-sums .receipt-grand span, .receipt-sums .receipt-grand b { color: #087b5d; font-size: 10px; font-weight: 700; }
 .receipt-payment { display: grid; gap: 6px; padding: 8px 0; border-top: 1px dashed #e3e1da; }
 .receipt-thanks { display: grid; justify-items: center; gap: 5px; margin-top: auto; padding: 12px 0 7px; border-top: 1px dashed #e3e1da; text-align: center; }
-.receipt-thanks > span { color: #b08a55; font-size: 14px; }
 .receipt-thanks b { max-width: 175px; color: #606a61; font-family: Georgia, serif; font-size: 8px; font-weight: 600; line-height: 1.45; }
 .receipt-thanks small { color: #a0a59d; font-size: 7px; }
 .receipt-code { color: #9da199; text-align: center; font-size: 6px; letter-spacing: 1.1px; }
@@ -1005,7 +1005,9 @@ body { background: #171411; color: #f2ebe4; }
   .receipt-paper { width: 72mm !important; min-height: auto !important; padding: 5mm !important; border: 0 !important; box-shadow: none !important; }
   .receipt-paper::before, .receipt-paper::after { display: none !important; }
   .receipt-brand h2 { font-size: 15pt !important; }
+  .receipt-title { color: #111 !important; font-size: 9pt !important; }
   .receipt-brand p, .receipt-meta small, .receipt-customer, .receipt-line, .receipt-sums div, .receipt-payment div { font-size: 8pt !important; }
+  .thermal-print-area .receipt-paper, .thermal-print-area .receipt-paper * { color: #111 !important; }
   .receipt-line > span:first-child b, .receipt-line > b, .receipt-sums b, .receipt-payment b { font-size: 8pt !important; }
   .receipt-line > span:first-child small, .receipt-code { font-size: 7pt !important; }
   .receipt-thanks b { font-size: 9pt !important; }

@@ -346,6 +346,7 @@ export default function PosWorkspace() {
   const [productImageUploading, setProductImageUploading] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
   const previousAuthUserId = useRef<string | null>(null);
+  const pendingAutoPrintInvoice = useRef<string | null>(null);
 
   useEffect(() => {
     const updateClock = () => setClock(new Date());
@@ -353,6 +354,65 @@ export default function PosWorkspace() {
     const interval = window.setInterval(updateClock, 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (
+      modal?.type !== "receipt" ||
+      !modal.sale ||
+      pendingAutoPrintInvoice.current !== modal.sale.invoice
+    ) {
+      return;
+    }
+
+    const invoice = modal.sale.invoice;
+    let cancelled = false;
+    let timeoutId: number | undefined;
+    let frameId: number | undefined;
+    let finishLogoWait: (() => void) | undefined;
+    const logo = document.querySelector<HTMLImageElement>(
+      ".thermal-print-area .receipt-logo",
+    );
+    const logoReady = new Promise<void>((resolve) => {
+      if (!logo || logo.complete) {
+        resolve();
+        return;
+      }
+
+      const finish = () => {
+        logo.removeEventListener("load", finish);
+        logo.removeEventListener("error", finish);
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+        resolve();
+      };
+      finishLogoWait = finish;
+      logo.addEventListener("load", finish, { once: true });
+      logo.addEventListener("error", finish, { once: true });
+      timeoutId = window.setTimeout(finish, 3000);
+    });
+
+    void logoReady.then(() => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      if (cancelled) return;
+
+      frameId = window.requestAnimationFrame(() => {
+        if (
+          cancelled ||
+          pendingAutoPrintInvoice.current !== invoice
+        ) {
+          return;
+        }
+        pendingAutoPrintInvoice.current = null;
+        window.print();
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      finishLogoWait?.();
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      if (frameId !== undefined) window.cancelAnimationFrame(frameId);
+    };
+  }, [modal]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -685,12 +745,38 @@ export default function PosWorkspace() {
     if (!file) return;
 
     setLogoUploading(true);
-    const logo = await uploadImage(file, "restaurant");
-    if (logo) {
+    try {
+      const logo = await uploadImage(file, "restaurant");
+      if (!logo || !supabase || !user) return;
+
+      const { error } = await supabase
+        .from("restaurant_settings")
+        .upsert(
+          {
+            owner_id: user.id,
+            logo_url: logo,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "owner_id" },
+        );
+      if (error) {
+        showToast(`Logo uploaded but could not be saved: ${error.message}`);
+        return;
+      }
+
       setRestaurant((current) => ({ ...current, logo }));
-      showToast("Restaurant logo uploaded");
+      setSaved(true);
+      showToast("Restaurant logo uploaded and saved");
+      window.setTimeout(() => setSaved(false), 3500);
+    } catch (error: unknown) {
+      showToast(
+        error instanceof Error
+          ? `Could not save restaurant logo: ${error.message}`
+          : "Could not save restaurant logo.",
+      );
+    } finally {
+      setLogoUploading(false);
     }
-    setLogoUploading(false);
   }
 
   function addProduct(product: Product, quantity = 1) {
@@ -991,6 +1077,7 @@ export default function PosWorkspace() {
   }
 
   function printReceipt() {
+    pendingAutoPrintInvoice.current = null;
     window.print();
   }
 
@@ -1027,6 +1114,7 @@ export default function PosWorkspace() {
       setSales((current) => [sale, ...current]);
       setCart([]);
       setDiscountInput("0");
+      pendingAutoPrintInvoice.current = sale.invoice;
       setModal({ type: "receipt", sale });
       showToast(`${sale.invoice} paid successfully`);
     } catch (error: unknown) {
@@ -1524,7 +1612,7 @@ export default function PosWorkspace() {
                   <div className="logo-upload-row">
                     <div className="upload-logo">{restaurant.logo ? <span className="uploaded-logo" style={{ backgroundImage: `url("${restaurant.logo}")` }} /> : <UtensilsCrossed size={21} />}</div>
                     <div><b>Restaurant logo</b><small>PNG, JPG, or WebP · Stored in Supabase Storage</small></div>
-                    <label className="button button-outline upload-button">{logoUploading ? "Uploading…" : "Upload logo"}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={logoUploading} onChange={handleLogoUpload} /></label>
+                    <label className="button button-outline upload-button">{logoUploading ? "Uploading…" : "Upload logo"}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={logoUploading || settingsSaving} onChange={handleLogoUpload} /></label>
                   </div>
                   <div className="form-grid"><label className="form-field"><span>Restaurant name</span><input value={restaurant.name} onChange={(event) => setRestaurant((current) => ({ ...current, name: event.target.value }))} /></label><label className="form-field"><span>Phone number</span><input value={restaurant.phone} onChange={(event) => setRestaurant((current) => ({ ...current, phone: event.target.value }))} /></label><label className="form-field field-wide"><span>Restaurant address</span><input value={restaurant.address} onChange={(event) => setRestaurant((current) => ({ ...current, address: event.target.value }))} /></label></div>
                   <div className="settings-save-row"><span><ShieldCheck size={15} /> Signed in as {user.email}</span><button type="button" className="button button-primary" disabled={settingsSaving || logoUploading} onClick={saveSettings}><Check size={15} /> {settingsSaving ? "Saving…" : "Save restaurant details"}</button></div>
@@ -1647,7 +1735,9 @@ export default function PosWorkspace() {
                       width={64}
                       height={64}
                       unoptimized
+                      loading="eager"
                     />
+                    <span className="receipt-title">CASH RECEIPT</span>
                     <h2>{restaurant.name}</h2>
                     <p>{restaurant.address}</p>
                     <p>{restaurant.phone}</p>
@@ -1678,7 +1768,7 @@ export default function PosWorkspace() {
                     <div><span>Payment</span><b>{receiptMethod}</b></div>
                     {receiptMethod === "Cash" && <><div><span>Cash received</span><b>{money(receiptCash)}</b></div><div><span>Change</span><b>{money(receiptChange)}</b></div></>}
                   </div>
-                  <div className="receipt-thanks"><span>✦</span><b>{restaurant.footer}</b><small>We hope to see you again</small></div>
+                  <div className="receipt-thanks"><b>THANK YOU!</b><small>{restaurant.footer}</small></div>
                   <small className="receipt-code">{restaurant.invoicePrefix} · {receiptInvoice}</small>
                 </div>
                 <div className="receipt-footer-note no-print"><ShieldCheck size={14} /> {receiptSale ? "Saved to your Supabase workspace" : "Order preview · not yet charged"}</div>
