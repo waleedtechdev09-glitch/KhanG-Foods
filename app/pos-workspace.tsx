@@ -347,6 +347,7 @@ export default function PosWorkspace() {
   const [logoUploading, setLogoUploading] = useState(false);
   const previousAuthUserId = useRef<string | null>(null);
   const pendingAutoPrintInvoice = useRef<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const updateClock = () => setClock(new Date());
@@ -696,9 +697,9 @@ export default function PosWorkspace() {
       return null;
     }
 
-    const extension = file.type === "image/jpeg" ? "jpg" : file.type.slice(6);
-    const path = `${user.id}/${folder}/${crypto.randomUUID()}.${extension}`;
     try {
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type.slice(6);
+      const path = `${user.id}/${folder}/${crypto.randomUUID()}.${extension}`;
       const { error } = await supabase.storage
         .from("khan-g-foods-images")
         .upload(path, file, {
@@ -1610,9 +1611,10 @@ export default function PosWorkspace() {
                 <section className="panel settings-card" id="restaurant-details">
                   <div className="settings-card-heading"><span className="settings-icon"><UtensilsCrossed size={17} /></span><div><h2>Restaurant details</h2><p>This information appears on your receipts and invoices.</p></div></div>
                   <div className="logo-upload-row">
-                    <div className="upload-logo">{restaurant.logo ? <span className="uploaded-logo" style={{ backgroundImage: `url("${restaurant.logo}")` }} /> : <UtensilsCrossed size={21} />}</div>
+                    <div className="upload-logo">{restaurant.logo ? <Image className="uploaded-logo" src={restaurant.logo} alt="Restaurant logo" width={48} height={48} unoptimized /> : <UtensilsCrossed size={21} />}</div>
                     <div><b>Restaurant logo</b><small>PNG, JPG, or WebP · Stored in Supabase Storage</small></div>
-                    <label className="button button-outline upload-button">{logoUploading ? "Uploading…" : "Upload logo"}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={logoUploading || settingsSaving} onChange={handleLogoUpload} /></label>
+                    <button type="button" className="button button-outline upload-button" disabled={logoUploading || settingsSaving} onClick={() => logoInputRef.current?.click()}>{logoUploading ? "Uploading…" : "Upload logo"}</button>
+                    <input ref={logoInputRef} className="visually-hidden-file-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={logoUploading || settingsSaving} onChange={handleLogoUpload} />
                   </div>
                   <div className="form-grid"><label className="form-field"><span>Restaurant name</span><input value={restaurant.name} onChange={(event) => setRestaurant((current) => ({ ...current, name: event.target.value }))} /></label><label className="form-field"><span>Phone number</span><input value={restaurant.phone} onChange={(event) => setRestaurant((current) => ({ ...current, phone: event.target.value }))} /></label><label className="form-field field-wide"><span>Restaurant address</span><input value={restaurant.address} onChange={(event) => setRestaurant((current) => ({ ...current, address: event.target.value }))} /></label></div>
                   <div className="settings-save-row"><span><ShieldCheck size={15} /> Signed in as {user.email}</span><button type="button" className="button button-primary" disabled={settingsSaving || logoUploading} onClick={saveSettings}><Check size={15} /> {settingsSaving ? "Saving…" : "Save restaurant details"}</button></div>

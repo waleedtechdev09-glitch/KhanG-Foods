@@ -419,12 +419,12 @@ button:disabled { cursor: not-allowed; }
 .settings-card-heading p { margin: 4px 0 0; color: #939d97; font-size: 9px; }
 .logo-upload-row { display: flex; align-items: center; gap: 11px; padding: 16px 0; border-bottom: 1px solid #f0f2f0; }
 .upload-logo { display: grid; width: 48px; height: 48px; overflow: hidden; place-items: center; color: #168465; border: 1px dashed #cfe1d6; border-radius: 10px; background: #f4f9f6; }
-.uploaded-logo { width: 100%; height: 100%; background-position: center; background-size: cover; }
+.uploaded-logo { display: block; width: 100%; height: 100%; object-fit: contain; }
 .logo-upload-row > div:nth-child(2) { display: grid; flex: 1; gap: 5px; }
 .logo-upload-row > div:nth-child(2) b { color: #4d5a52; font-size: 10px; font-weight: 600; }
 .logo-upload-row > div:nth-child(2) small { color: #9ba49e; font-size: 9px; }
 .upload-button { position: relative; min-height: 31px; font-size: 9px; }
-.upload-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.visually-hidden-file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
 .settings-card > .form-grid { padding-top: 14px; }
 .form-field { display: grid; min-width: 0; gap: 6px; }
