@@ -15,6 +15,7 @@ import {
   Grid2X2,
   History,
   LayoutDashboard,
+  LogOut,
   Minus,
   Package,
   Pencil,
@@ -103,6 +104,14 @@ type Modal =
   | { type: "product"; product?: Product }
   | { type: "invoice"; sale: Sale }
   | { type: "receipt"; sale?: Sale }
+  | {
+      type: "confirm";
+      title: string;
+      message: string;
+      confirmLabel: string;
+      icon: "delete" | "clear" | "logout";
+      action: () => void | Promise<void>;
+    }
   | null;
 
 type ProductRow = Database["public"]["Tables"]["products"]["Row"];
@@ -599,6 +608,17 @@ export default function PosWorkspace() {
     showToast("Signed out");
   }
 
+  function requestSignOut() {
+    setModal({
+      type: "confirm",
+      title: "Sign out of KHAN G FOODS?",
+      message: "You’ll need to sign in again to continue using this workspace.",
+      confirmLabel: "Sign out",
+      icon: "logout",
+      action: signOut,
+    });
+  }
+
   async function uploadImage(
     file: File,
     folder: "products" | "restaurant",
@@ -721,6 +741,33 @@ export default function PosWorkspace() {
 
   function removeCartItem(key: string) {
     setCart((current) => current.filter((item) => item.key !== key));
+  }
+
+  function requestRemoveCartItem(item: CartItem) {
+    setModal({
+      type: "confirm",
+      title: "Remove this item?",
+      message: `${item.name} will be removed from the current order.`,
+      confirmLabel: "Remove item",
+      icon: "delete",
+      action: () => removeCartItem(item.key),
+    });
+  }
+
+  function requestClearOrder() {
+    if (cart.length === 0) return;
+    setModal({
+      type: "confirm",
+      title: "Clear this order?",
+      message: `Remove all ${cart.length} item${cart.length === 1 ? "" : "s"} from the current order?`,
+      confirmLabel: "Clear order",
+      icon: "clear",
+      action: () => {
+        setCart([]);
+        setDiscountInput("0");
+        showToast("Order cleared");
+      },
+    });
   }
 
   function addCustomItem(event: FormEvent<HTMLFormElement>) {
@@ -871,9 +918,6 @@ export default function PosWorkspace() {
   }
 
   async function deleteProduct(product: Product) {
-    if (!window.confirm(`Remove ${product.name} from the product list?`)) {
-      return;
-    }
     if (!supabase || !user) return;
 
     const { error } = await supabase
@@ -892,6 +936,17 @@ export default function PosWorkspace() {
       current.filter((entry) => entry.productId !== product.id),
     );
     showToast(`${product.name} removed`);
+  }
+
+  function requestDeleteProduct(product: Product) {
+    setModal({
+      type: "confirm",
+      title: "Delete this product?",
+      message: `${product.name} will be permanently removed from your menu.`,
+      confirmLabel: "Delete product",
+      icon: "delete",
+      action: () => deleteProduct(product),
+    });
   }
 
   async function saveSettings() {
@@ -936,8 +991,13 @@ export default function PosWorkspace() {
   }
 
   function printReceipt() {
+    if (modal?.type === "receipt") {
+      window.requestAnimationFrame(() => window.print());
+      return;
+    }
+
     setModal({ type: "receipt" });
-    window.setTimeout(() => window.print(), 100);
+    window.setTimeout(() => window.print(), 150);
   }
 
   async function completePayment() {
@@ -1213,7 +1273,26 @@ export default function PosWorkspace() {
             </button>
           ))}
         </nav>
-
+        <div className="sidebar-account">
+          <div className="sidebar-user">
+            <span className="sidebar-user-avatar">
+              {user.email?.slice(0, 2).toUpperCase() ?? "KG"}
+            </span>
+            <span className="sidebar-user-copy">
+              <b>Signed in</b>
+              <small>{user.email}</small>
+            </span>
+          </div>
+          <button
+            type="button"
+            className="sidebar-logout"
+            onClick={requestSignOut}
+            aria-label="Sign out"
+          >
+            <LogOut size={16} />
+            <span>Sign out</span>
+          </button>
+        </div>
       </aside>
 
       <main className="main-area">
@@ -1302,10 +1381,10 @@ export default function PosWorkspace() {
 
               <section className="panel order-panel">
                 <div className="panel-heading order-heading">
-                  <div><div className="section-kicker">CURRENT ORDER</div><h2>Order <span className="order-number">#048</span></h2></div>
+                  <div><div className="section-kicker">CURRENT ORDER</div><h2>Order</h2></div>
                   <div className="order-tools">
                     <button type="button" className="small-icon-button" aria-label="Preview receipt" onClick={() => setModal({ type: "receipt" })}><ReceiptText size={16} /></button>
-                    <button type="button" className="small-icon-button" aria-label="Clear current order" onClick={() => { if (cart.length && window.confirm("Clear all items from this order?")) { setCart([]); showToast("Order cleared"); } }}><Trash2 size={16} /></button>
+                    <button type="button" className="small-icon-button" aria-label="Clear current order" disabled={cart.length === 0} onClick={requestClearOrder}><Trash2 size={16} /></button>
                   </div>
                 </div>
                 <div className="cart-label-row"><span>ITEM</span><span>QTY</span><span>PRICE</span></div>
@@ -1325,7 +1404,7 @@ export default function PosWorkspace() {
                       </div>
                       <div className="cart-item-total">
                         <b>{money(item.price * item.quantity)}</b>
-                        <button type="button" aria-label={`Remove ${item.name}`} onClick={() => removeCartItem(item.key)}><X size={13} /></button>
+                        <button type="button" aria-label={`Remove ${item.name}`} onClick={() => requestRemoveCartItem(item)}><X size={13} /></button>
                       </div>
                     </article>
                   ))}
@@ -1411,7 +1490,7 @@ export default function PosWorkspace() {
                   <span><i className="category-dot" />{product.category}</span>
                   <span><span className="pricing-badge">{product.pricing === "weight" ? "By weight" : "Per piece"}</span></span>
                   <b>{money(product.price)}{product.pricing === "weight" && <small className="price-unit"> / kg</small>}</b>
-                  <span className="management-actions"><button type="button" aria-label={`Edit ${product.name}`} onClick={() => openProductForm(product)}><Pencil size={15} /></button><button type="button" aria-label={`Delete ${product.name}`} onClick={() => deleteProduct(product)}><Trash2 size={15} /></button></span>
+                  <span className="management-actions"><button type="button" aria-label={`Edit ${product.name}`} onClick={() => openProductForm(product)}><Pencil size={15} /></button><button type="button" aria-label={`Delete ${product.name}`} onClick={() => requestDeleteProduct(product)}><Trash2 size={15} /></button></span>
                 </div>
               ))}
               {filteredProducts.length === 0 && <div className="table-empty">{products.length === 0 ? "No products yet. Add your first real menu item to get started." : "No products match your search."}</div>}
@@ -1441,7 +1520,7 @@ export default function PosWorkspace() {
               <div><div className="eyebrow"><span className="eyebrow-line" /> MAKE IT YOURS</div><h1>Settings</h1><p>Little details that make the experience yours.</p></div>
               <div className="settings-page-actions">
                 {saved && <span className="saved-badge"><Check size={14} /> All changes saved</span>}
-                <button type="button" className="button button-outline" onClick={signOut}>Sign out</button>
+                <button type="button" className="button button-outline" onClick={requestSignOut}>Sign out</button>
               </div>
             </div>
             <div className="settings-layout">
@@ -1487,6 +1566,53 @@ export default function PosWorkspace() {
             </section>
           )}
 
+          {modal.type === "confirm" && (
+            <section
+              className="modal-card confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-title"
+              aria-describedby="confirm-message"
+            >
+              <div className="modal-heading">
+                <span className="modal-icon confirm-icon">
+                  {modal.icon === "logout" ? <LogOut size={19} /> : <Trash2 size={19} />}
+                </span>
+                <button
+                  type="button"
+                  className="modal-close"
+                  aria-label="Close dialog"
+                  onClick={() => setModal(null)}
+                >
+                  <X size={18} />
+                </button>
+                <div className="section-kicker">PLEASE CONFIRM</div>
+                <h2 id="confirm-title">{modal.title}</h2>
+                <p id="confirm-message">{modal.message}</p>
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => setModal(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => {
+                    const action = modal.action;
+                    setModal(null);
+                    void action();
+                  }}
+                >
+                  {modal.confirmLabel}
+                </button>
+              </div>
+            </section>
+          )}
+
           {modal.type === "weight" && (
             <section className="modal-card weight-modal" role="dialog" aria-modal="true" aria-labelledby="weight-title">
               <div className="modal-heading"><span className="modal-icon"><Package size={19} /></span><button type="button" className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={18} /></button><div className="section-kicker">SOLD BY WEIGHT</div><h2 id="weight-title">{modal.product.name}</h2><p>{money(modal.product.price)} per kilogram · Choose a portion size.</p></div>
@@ -1510,7 +1636,7 @@ export default function PosWorkspace() {
           )}
 
           {modal.type === "receipt" && (
-            <section className="modal-card receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-preview-title">
+            <section className="modal-card receipt-modal thermal-print-area" role="dialog" aria-modal="true" aria-labelledby="receipt-preview-title">
               <div className="modal-heading no-print">
                 <span className="modal-icon"><ReceiptText size={19} /></span>
                 <button type="button" className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={18} /></button>
@@ -1518,7 +1644,7 @@ export default function PosWorkspace() {
                 <h2 id="receipt-preview-title">Receipt preview</h2>
                 <p>Ready to print on an 80 mm receipt roll.</p>
               </div>
-              <div className="receipt-panel print-area">
+              <div className="receipt-panel">
                 <div className="receipt-paper">
                   <div className="receipt-brand">
                     <Image
@@ -1537,7 +1663,7 @@ export default function PosWorkspace() {
                   <div className="receipt-meta">
                     <span>INVOICE</span><b>#{receiptInvoice}</b>
                     <small>{receiptSale?.date ?? clock?.toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" }) ?? "Today"}</small>
-                    <small>Cashier: Areeba Khan</small>
+                    <small>Cashier: {user?.email ?? ""}</small>
                   </div>
                   <div className="receipt-customer"><span>Customer</span><b>{receiptSale?.customer ?? "Walk-in customer"}</b></div>
                   <div className="receipt-items-heading"><span>ITEM</span><span>QTY</span><span>AMOUNT</span></div>
@@ -1561,7 +1687,6 @@ export default function PosWorkspace() {
                     {receiptMethod === "Cash" && <><div><span>Cash received</span><b>{money(receiptCash)}</b></div><div><span>Change</span><b>{money(receiptChange)}</b></div></>}
                   </div>
                   <div className="receipt-thanks"><span>✦</span><b>{restaurant.footer}</b><small>We hope to see you again</small></div>
-                  <div className="receipt-barcode"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div>
                   <small className="receipt-code">{restaurant.invoicePrefix} · {receiptInvoice}</small>
                 </div>
                 <div className="receipt-footer-note no-print"><ShieldCheck size={14} /> {receiptSale ? "Saved to your Supabase workspace" : "Order preview · not yet charged"}</div>
