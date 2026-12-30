@@ -991,13 +991,7 @@ export default function PosWorkspace() {
   }
 
   function printReceipt() {
-    if (modal?.type === "receipt") {
-      window.requestAnimationFrame(() => window.print());
-      return;
-    }
-
-    setModal({ type: "receipt" });
-    window.setTimeout(() => window.print(), 150);
+    window.print();
   }
 
   async function completePayment() {
@@ -1044,9 +1038,8 @@ export default function PosWorkspace() {
     }
   }
 
-  function printSale(sale: Sale) {
-    setModal({ type: "invoice", sale });
-    window.setTimeout(() => window.print(), 100);
+  function previewSaleReceipt(sale: Sale) {
+    setModal({ type: "receipt", sale });
   }
 
   const navItems = [
@@ -1466,7 +1459,7 @@ export default function PosWorkspace() {
             </div>
             <section className="panel recent-transactions">
               <div className="panel-heading"><div><div className="section-kicker">THE LATEST</div><h2>Recent transactions</h2></div><button type="button" className="text-button" onClick={() => setActivePage("Sales history")}>View all <ArrowRight size={15} /></button></div>
-              <TransactionTable sales={sales.slice(0, 4)} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={printSale} />
+              <TransactionTable sales={sales.slice(0, 4)} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={previewSaleReceipt} />
             </section>
           </div>
         )}
@@ -1509,7 +1502,7 @@ export default function PosWorkspace() {
             <div className="sales-summary-strip"><span className="sales-summary-icon"><FileText size={18} /></span><span><b>{todaySales.length} orders</b><small>Today’s service</small></span><span className="sales-summary-divider" /><span><b>{money(todayRevenue)}</b><small>Net sales today</small></span><span className="sales-summary-divider" /><span className="sales-positive"><ArrowUpRight size={16} /> {sales.length}<small>saved transactions</small></span></div>
             <section className="panel sales-panel">
               <div className="panel-heading sales-panel-heading"><div><div className="section-kicker">TRANSACTION LOG</div><h2>All transactions <span className="subtle-count">{sales.length} shown</span></h2></div><button type="button" className="select-pill" onClick={() => showToast("Showing all recent transactions")}>Today <ChevronDown size={14} /></button></div>
-              <TransactionTable sales={sales} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={printSale} />
+              <TransactionTable sales={sales} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={previewSaleReceipt} />
             </section>
           </div>
         )}
@@ -1658,7 +1651,6 @@ export default function PosWorkspace() {
                     <h2>{restaurant.name}</h2>
                     <p>{restaurant.address}</p>
                     <p>{restaurant.phone}</p>
-                    <span className="receipt-dinein">DINE IN · TABLE 04</span>
                   </div>
                   <div className="receipt-meta">
                     <span>INVOICE</span><b>#{receiptInvoice}</b>
