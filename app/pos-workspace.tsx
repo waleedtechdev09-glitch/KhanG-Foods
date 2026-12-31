@@ -121,6 +121,7 @@ type SettingsRow = Database["public"]["Tables"]["restaurant_settings"]["Row"];
 
 const AUTH_SESSION_STARTED_AT_KEY = "khan-g-foods-auth-session-started-at";
 const AUTH_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const RESTAURANT_LOGO_CACHE_KEY = "khan-g-foods-restaurant-logo";
 const money = (value: number) =>
   `Rs. ${Math.round(value).toLocaleString("en-PK")}`;
 const defaultRestaurant: RestaurantSettings = {
@@ -271,13 +272,34 @@ function AuthLayout({
   description: string;
   children: ReactNode;
 }) {
+  const [brandLogo, setBrandLogo] = useState("");
+
+  useEffect(() => {
+    const frameId = window.requestAnimationFrame(() => {
+      setBrandLogo(
+        window.localStorage.getItem(RESTAURANT_LOGO_CACHE_KEY) ?? "",
+      );
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, []);
+
   return (
     <main className="auth-screen">
       <div className="auth-layout">
         <section className="auth-story">
           <div className="auth-story-brand">
             <span className="auth-brand">
-              <UtensilsCrossed size={21} />
+              {brandLogo ? (
+                <Image
+                  src={brandLogo}
+                  alt="KHAN G FOODS logo"
+                  width={42}
+                  height={42}
+                  unoptimized
+                />
+              ) : (
+                <UtensilsCrossed size={21} />
+              )}
             </span>
             <span><b>KHAN G FOODS</b><small>RESTAURANT OPERATIONS</small></span>
           </div>
@@ -355,6 +377,15 @@ export default function PosWorkspace() {
     const interval = window.setInterval(updateClock, 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!dataReady) return;
+    if (restaurant.logo) {
+      window.localStorage.setItem(RESTAURANT_LOGO_CACHE_KEY, restaurant.logo);
+    } else {
+      window.localStorage.removeItem(RESTAURANT_LOGO_CACHE_KEY);
+    }
+  }, [dataReady, restaurant.logo]);
 
   useEffect(() => {
     if (
@@ -1333,7 +1364,17 @@ export default function PosWorkspace() {
           aria-label="Khan G Foods home"
         >
           <span className="brand-mark">
-            <UtensilsCrossed size={21} strokeWidth={2.25} />
+            {restaurant.logo ? (
+              <Image
+                src={restaurant.logo}
+                alt={`${restaurant.name} logo`}
+                width={37}
+                height={37}
+                unoptimized
+              />
+            ) : (
+              <UtensilsCrossed size={21} strokeWidth={2.25} />
+            )}
           </span>
           <span className="brand-copy">
             <strong>{restaurant.name}</strong>
@@ -1786,7 +1827,7 @@ export default function PosWorkspace() {
             <section className="modal-card invoice-modal print-area" role="dialog" aria-modal="true" aria-labelledby="invoice-title">
               <div className="modal-heading no-print"><span className="modal-icon"><ReceiptText size={19} /></span><button type="button" className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={18} /></button><div className="section-kicker">ORDER DETAILS</div><h2 id="invoice-title">Invoice {modal.sale.invoice}</h2><p>{modal.sale.date} · {modal.sale.customer}</p></div>
               <div className="invoice-preview">
-                <div className="invoice-preview-brand"><div className="receipt-brand-mark"><UtensilsCrossed size={17} /></div><div><b>{restaurant.name}</b><small>{restaurant.address}</small><small>{restaurant.phone}</small></div><span className="invoice-status"><Check size={13} /> PAID</span></div>
+                <div className="invoice-preview-brand"><div className="receipt-brand-mark">{restaurant.logo ? <Image src={restaurant.logo} alt={`${restaurant.name} logo`} width={42} height={42} unoptimized loading="eager" /> : <UtensilsCrossed size={17} />}</div><div><b>{restaurant.name}</b><small>{restaurant.address}</small><small>{restaurant.phone}</small></div><span className="invoice-status"><Check size={13} /> PAID</span></div>
                 <div className="invoice-preview-meta"><span><small>INVOICE</small><b>{modal.sale.invoice}</b></span><span><small>PAYMENT</small><b>{modal.sale.method}</b></span><span><small>DATE & TIME</small><b>{modal.sale.date}</b></span></div>
                 <div className="invoice-preview-customer"><small>BILLED TO</small><b>{modal.sale.customer}</b></div>
                 <div className="invoice-preview-lines"><div className="invoice-line-head"><span>ITEM</span><span>QTY</span><span>AMOUNT</span></div>{modal.sale.items.length ? modal.sale.items.map((item) => <div className="invoice-line" key={item.key}><span>{item.name}</span><span>{item.pricing === "weight" ? `${item.quantity} kg` : item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>) : <div className="invoice-line"><span>Restaurant order</span><span>—</span><b>{money(modal.sale.amount)}</b></div>}</div>
