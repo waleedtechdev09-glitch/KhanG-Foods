@@ -1366,11 +1366,13 @@ export default function PosWorkspace() {
         >
           <span className="brand-mark">
             <Image
+              key={restaurant.logo || "/logo.jpg"}
               src={restaurant.logo || "/logo.jpg"}
               alt={`${restaurant.name} logo`}
               width={37}
               height={37}
               unoptimized
+              loading="eager"
               onError={(event) => {
                 if (!event.currentTarget.src.endsWith("/logo.jpg")) {
                   event.currentTarget.src = "/logo.jpg";

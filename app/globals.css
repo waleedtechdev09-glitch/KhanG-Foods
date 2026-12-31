@@ -69,8 +69,9 @@ button:disabled { cursor: not-allowed; }
   background: linear-gradient(145deg, #129c75, #066c55);
   box-shadow: 0 4px 10px #08745729;
 }
-.brand-mark { width: 37px; height: 37px; overflow: hidden; border-radius: 12px; background: #080706; }
-.brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.brand-mark { width: 48px; height: 48px; overflow: hidden; border: 2px solid #fff; border-radius: 9px; background: #fff; }
+.sidebar .brand-mark { background: #fff; box-shadow: 0 3px 10px #0008; }
+.brand-mark img { display: block !important; width: 100% !important; height: 100% !important; max-width: none; object-fit: contain; opacity: 1 !important; visibility: visible !important; }
 .receipt-brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand-copy { display: flex; min-width: 0; flex-direction: column; }
 .brand-copy strong { font-family: Georgia, serif; font-size: 16px; font-weight: 700; letter-spacing: -.35px; white-space: nowrap; }
