@@ -1990,7 +1990,6 @@ export default function PosWorkspace() {
                     {receiptStatus === "paid" && receiptMethod === "Cash" && <><div><span>Cash received</span><b>{money(receiptCash)}</b></div><div><span>Change</span><b>{money(receiptChange)}</b></div></>}
                   </div>
                   <div className="receipt-thanks"><b>THANK YOU!</b><small>{restaurant.footer}</small></div>
-                  <small className="receipt-code">{restaurant.invoicePrefix} · {receiptInvoice}</small>
                 </div>
                 <div className="receipt-footer-note no-print"><ShieldCheck size={14} /> {receiptSale ? "Saved to your Supabase workspace" : "Order preview · not yet charged"}</div>
               </div>
