@@ -219,6 +219,13 @@ button:disabled { cursor: not-allowed; }
 .empty-cart > span { display: grid; width: 42px; height: 42px; place-items: center; color: #168465; border-radius: 50%; background: #edf7f3; }
 .empty-cart b { color: #4b5851; font-size: 10px; }
 .empty-cart small { font-size: 9px; }
+.order-entry-details { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 8px 0; border-top: 1px solid #edf0ee; }
+.order-entry-details label, .order-payment-status { display: grid; gap: 4px; color: #78847d; font-size: 8px; }
+.order-entry-details label > span { display: flex; align-items: center; gap: 4px; color: #68756e; font-weight: 600; }
+.order-entry-details label small { color: #a0aaa4; font-size: 7px; font-weight: 400; }
+.order-entry-details input, .order-payment-status select { width: 100%; min-width: 0; height: 29px; padding: 0 7px; color: #39453e; border: 1px solid #e8eeea; border-radius: 6px; outline: 0; background: #fff; font: inherit; font-size: 9px; }
+.order-entry-details input:focus, .order-payment-status select:focus { border-color: #e9b18b; box-shadow: 0 0 0 2px #ed762e12; }
+.order-payment-status { grid-template-columns: auto minmax(100px, 1fr); align-items: center; padding-bottom: 8px; color: #68756e; font-weight: 600; }
 .order-totals { display: grid; gap: 8px; padding: 12px 1px 10px; border-top: 1px solid #edf0ee; }
 .order-totals > div, .order-totals > label { display: flex; align-items: center; justify-content: space-between; color: #68756e; font-size: 9px; }
 .order-totals > div b { color: #39453e; font-size: 10px; font-weight: 600; }
@@ -275,6 +282,11 @@ button:disabled { cursor: not-allowed; }
 .receipt-customer span { color: #999f96; font-size: 7px; }
 .receipt-customer b { color: #505a52; font-size: 8px; font-weight: 600; }
 .receipt-customer small { color: #818a83; font-size: 7px; }
+.receipt-status-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-top: 1px dashed #e3e1da; border-bottom: 1px dashed #e3e1da; font-size: 7px; }
+.receipt-status-row span { color: #838b82; font-weight: 700; letter-spacing: .5px; }
+.receipt-status-row b { font-size: 8px; }
+.receipt-status-row.paid b { color: #16805f; }
+.receipt-status-row.pending b { color: #bd5b20; }
 .receipt-items-heading { display: grid; grid-template-columns: 1fr 24px auto; gap: 5px; padding: 6px 0; color: #9aa097; border-top: 1px solid #eeece5; border-bottom: 1px solid #eeece5; font-size: 6px; font-weight: 700; letter-spacing: .55px; }
 .receipt-items-heading span:nth-child(2) { text-align: center; }
 .receipt-items-heading span:last-child { text-align: right; }
@@ -342,14 +354,21 @@ button:disabled { cursor: not-allowed; }
 .recent-transactions { margin-top: 15px; padding: 16px 17px 8px; }
 .recent-transactions .panel-heading { margin-bottom: 14px; }
 .transactions-table { width: 100%; overflow-x: auto; }
-.transaction-head, .transaction-row { display: grid; grid-template-columns: 1fr 1.5fr 1.65fr 1fr 1fr 65px; align-items: center; gap: 11px; min-width: 650px; }
+.transaction-head, .transaction-row { display: grid; grid-template-columns: 1fr 1.35fr 1.8fr 1fr .85fr .9fr 92px; align-items: center; gap: 10px; min-width: 1030px; }
 .transaction-head { min-height: 32px; padding: 0 7px; color: #9aa49e; border-top: 1px solid #eef1ef; border-bottom: 1px solid #eef1ef; background: #fbfcfb; font-size: 8px; font-weight: 700; letter-spacing: .6px; }
 .transaction-row { min-height: 49px; padding: 0 7px; color: #6d7972; border-bottom: 1px solid #f0f2f0; font-size: 9px; }
 .transaction-row:last-child { border-bottom: 0; }
 .invoice-number { color: #2f4037; font-size: 9px; font-weight: 650; }
 .transaction-customer { display: flex; align-items: center; gap: 7px; color: #526057; }
 .transaction-customer i { display: grid; width: 25px; height: 25px; place-items: center; color: #687d70; border-radius: 50%; background: #eef3ef; font-size: 8px; font-style: normal; font-weight: 650; }
+.transaction-customer > span { display: grid; min-width: 0; gap: 3px; }
+.transaction-customer b { overflow: hidden; color: inherit; font-size: 9px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.transaction-customer small { overflow: hidden; color: #929d96; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
 .transaction-row > b:nth-of-type(2) { color: #3d4a42; font-size: 9px; }
+.transaction-row > .transaction-amount { white-space: nowrap; }
+.sale-status-badge { width: fit-content; padding: 4px 7px; border-radius: 5px; font-size: 8px; font-weight: 700; text-transform: uppercase; }
+.sale-status-badge.paid { color: #167c5d; background: #edf7f2; }
+.sale-status-badge.pending { color: #a9501d; background: #fff2e8; }
 .method-badge { display: inline-flex; width: fit-content; align-items: center; gap: 5px; padding: 4px 6px; color: #617168; border-radius: 5px; background: #f2f5f3; font-size: 8px; white-space: nowrap; }
 .method-badge > span { width: 5px; height: 5px; border-radius: 50%; background: #79877e; }
 .method-badge.cash { color: #167c5d; background: #edf7f2; }
@@ -361,6 +380,16 @@ button:disabled { cursor: not-allowed; }
 .transaction-actions { display: flex; justify-content: flex-end; gap: 4px; }
 .transaction-actions button, .management-actions button { display: grid; width: 27px; height: 27px; place-items: center; color: #89948d; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; }
 .transaction-actions button:hover, .management-actions button:hover { color: #087a5c; border-color: #e2eee7; background: #f5faf7; }
+.transaction-actions button:disabled { color: #b7c1bb; border-color: transparent; background: transparent; cursor: not-allowed; }
+.billing-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 14px; }
+.billing-filter-toolbar { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #e8eeea; border-radius: 10px; background: #fff; }
+.billing-filter-field, .billing-custom-range label { display: grid; min-width: 155px; gap: 5px; color: #748078; font-size: 8px; font-weight: 650; }
+.billing-filter-field select, .billing-custom-range input { height: 32px; padding: 0 9px; color: #39453e; border: 1px solid #e5ebe7; border-radius: 6px; outline: 0; background: #fff; font: inherit; font-size: 9px; }
+.billing-filter-field select:focus, .billing-custom-range input:focus { border-color: #e9b18b; box-shadow: 0 0 0 2px #ed762e12; }
+.billing-custom-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.billing-custom-range label { min-width: 135px; }
+.billing-range-error { align-self: center; color: #b84d3e; font-size: 8px; }
+.billing-period-label { color: #929d96; font-size: 9px; }
 
 .product-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 13px; }
 .product-toolbar .search-field { width: 260px; margin: 0; background: #fff; }
@@ -476,7 +505,12 @@ button:disabled { cursor: not-allowed; }
 .invoice-preview-brand > div:nth-child(2) b { color: #334139; font-family: Georgia, serif; font-size: 13px; }
 .invoice-preview-brand > div:nth-child(2) small { color: #919b94; font-size: 8px; }
 .invoice-status { display: flex; align-items: center; gap: 4px; padding: 5px 7px; color: #12805f; border-radius: 5px; background: #edf7f2; font-size: 8px; font-weight: 700; letter-spacing: .45px; }
+.invoice-status.pending { color: #b3531d; background: #fff1e7; }
 .invoice-preview-meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 13px 0; border-bottom: 1px solid #eceee9; }
+.invoice-service-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid #eceee9; }
+.invoice-service-meta > span { display: grid; gap: 4px; }
+.invoice-service-meta small { color: #929d96; font-size: 8px; font-weight: 700; letter-spacing: .5px; }
+.invoice-service-meta b { color: #4d5b53; font-size: 9px; font-weight: 600; }
 .invoice-preview-meta span, .invoice-preview-customer { display: grid; gap: 5px; }
 .invoice-preview-meta small, .invoice-preview-customer small { color: #98a199; font-size: 7px; font-weight: 700; letter-spacing: .55px; }
 .invoice-preview-meta b, .invoice-preview-customer b { color: #4a564e; font-size: 9px; font-weight: 600; }
@@ -649,6 +683,12 @@ body { background: #171411; color: #f2ebe4; }
 .quantity-control span { color: #f0e7e0; }
 .cart-item-total button { color: #a99b8f; }
 .cart-item-total button:hover { color: #ff8c76; }
+.order-entry-details { border-top-color: #40352d; }
+.order-entry-details label > span, .order-payment-status { color: #c1b2a7; }
+.order-entry-details label small { color: #988a7e; }
+.order-entry-details input, .order-payment-status select { color: #f0e7df; border-color: #493a30; background: #191613; }
+.order-entry-details input::placeholder { color: #918276; }
+.order-entry-details input:focus, .order-payment-status select:focus { border-color: #a85d32; box-shadow: 0 0 0 2px #f07c3218; }
 .add-another { color: #ff9b59; }
 .empty-cart { color: #a99b8f; }
 .empty-cart > span { color: #ff9b59; background: #3b2619; }
@@ -696,6 +736,19 @@ body { background: #171411; color: #f2ebe4; }
 .invoice-number, .transaction-customer, .transaction-row > b:nth-of-type(2),
 .management-product b, .management-row > b { color: #e9dfd7; }
 .transaction-customer i { color: #e4c4a7; background: #38271d; }
+.transaction-customer small { color: #a99b8f; }
+.sale-status-badge.paid { color: #8ed3b2; background: #20372d; }
+.sale-status-badge.pending { color: #ffb078; background: #39261a; }
+.transaction-row > .transaction-amount { color: #e9dfd7; }
+.billing-filter-toolbar { border-color: #3b3028; background: #211b17; }
+.billing-filter-field, .billing-custom-range label { color: #c1b2a7; }
+.billing-filter-field select, .billing-custom-range input { color: #f0e7df; border-color: #493a30; background: #191613; }
+.billing-period-label { color: #a99b8f; }
+.billing-range-error { color: #ff9586; }
+.invoice-service-meta { border-bottom-color: #40352d; }
+.invoice-service-meta small { color: #aa9b90; }
+.invoice-service-meta b { color: #e9dfd7; }
+.invoice-status.pending { color: #ffb078; background: #39261a; }
 .method-badge { color: #c2b4a9; background: #302720; }
 .method-badge > span { background: #b09a87; }
 .method-badge.cash { color: #ffb078; background: #39261a; }
@@ -947,6 +1000,7 @@ body { background: #171411; color: #f2ebe4; }
   .content-page .page-heading h1 { font-size: 22px; }
   .content-page > .page-heading > .button { min-height: 33px; padding: 0 9px; font-size: 9px; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .billing-stat-grid { grid-template-columns: minmax(0, 1fr); }
   .stat-card { min-height: 112px; padding: 12px; }
   .stat-value { font-size: 18px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -976,6 +1030,10 @@ body { background: #171411; color: #f2ebe4; }
   .sales-summary-strip .sales-positive { flex-wrap: wrap; font-size: 9px; }
   .sales-summary-strip .sales-positive small { width: 100%; margin-left: 0; }
   .sales-panel { padding: 13px 10px 4px; }
+  .billing-filter-toolbar { align-items: stretch; flex-direction: column; gap: 9px; padding: 10px; }
+  .billing-filter-field { width: 100%; }
+  .billing-custom-range { width: 100%; }
+  .billing-custom-range label { min-width: 0; flex: 1; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
   .settings-nav { display: flex; overflow-x: auto; padding: 5px; }
   .settings-nav a, .settings-nav button { flex: 0 0 auto; padding: 0 7px; font-size: 8px; }

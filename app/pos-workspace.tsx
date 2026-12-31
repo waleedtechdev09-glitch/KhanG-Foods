@@ -16,6 +16,7 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  LockKeyhole,
   Minus,
   Package,
   Pencil,
@@ -50,6 +51,8 @@ import type { Database, Json } from "../lib/supabase/database.types";
 
 type Category = string;
 type Pricing = "piece" | "weight";
+type SaleStatus = "paid" | "pending";
+type BillingDatePreset = "today" | "last-month" | "last-year" | "custom" | "all-time";
 type Product = {
   id: number;
   name: string;
@@ -81,6 +84,9 @@ type Sale = {
   cashReceived: number;
   change: number;
   items: CartItem[];
+  waiterName: string;
+  tableNumber: string;
+  status: SaleStatus;
 };
 type RestaurantSettings = {
   name: string;
@@ -199,6 +205,10 @@ function mapCartItems(value: Json): CartItem[] {
 }
 
 function mapSaleRow(row: SaleRow): Sale {
+  if (row.status !== "paid" && row.status !== "pending") {
+    throw new Error(`Unsupported payment status for invoice ${row.invoice}.`);
+  }
+
   return {
     invoice: row.invoice,
     customer: row.customer,
@@ -214,6 +224,9 @@ function mapSaleRow(row: SaleRow): Sale {
     cashReceived: Number(row.cash_received),
     change: Number(row.change),
     items: mapCartItems(row.items),
+    waiterName: row.waiter_name ?? "",
+    tableNumber: row.table_number ?? "",
+    status: row.status,
   };
 }
 
@@ -340,6 +353,16 @@ export default function PosWorkspace() {
   const [query, setQuery] = useState("");
   const paymentMethod = "Cash";
   const [discountInput, setDiscountInput] = useState("0");
+  const [waiterName, setWaiterName] = useState("");
+  const [tableNumber, setTableNumber] = useState("");
+  const [saleStatus, setSaleStatus] = useState<SaleStatus>("paid");
+  const [billingDatePreset, setBillingDatePreset] =
+    useState<BillingDatePreset>("today");
+  const [billingStatusFilter, setBillingStatusFilter] =
+    useState<"all" | SaleStatus>("all");
+  const [billingStartDate, setBillingStartDate] = useState("");
+  const [billingEndDate, setBillingEndDate] = useState("");
+  const [markingSaleInvoices, setMarkingSaleInvoices] = useState<string[]>([]);
   const [modal, setModal] = useState<Modal>(null);
   const [productForm, setProductForm] = useState<ProductForm>(emptyProductForm);
   const [customProduct, setCustomProduct] = useState("");
@@ -1132,9 +1155,12 @@ export default function PosWorkspace() {
           discount,
           amount: total,
           method: paymentMethod,
-          cash_received: cashReceived,
-          change,
+          cash_received: saleStatus === "paid" ? cashReceived : 0,
+          change: saleStatus === "paid" ? change : 0,
           items: serializeCartItems(cart),
+          waiter_name: waiterName.trim() || null,
+          table_number: tableNumber.trim() || null,
+          status: saleStatus,
         })
         .select("*")
         .single();
@@ -1147,9 +1173,16 @@ export default function PosWorkspace() {
       setSales((current) => [sale, ...current]);
       setCart([]);
       setDiscountInput("0");
+      setWaiterName("");
+      setTableNumber("");
+      setSaleStatus("paid");
       pendingAutoPrintInvoice.current = sale.invoice;
       setModal({ type: "receipt", sale });
-      showToast(`${sale.invoice} paid successfully`);
+      showToast(
+        sale.status === "paid"
+          ? `${sale.invoice} marked paid`
+          : `${sale.invoice} saved as pending`,
+      );
     } catch (error: unknown) {
       showToast(
         error instanceof Error ? error.message : "Payment could not be saved.",
@@ -1163,11 +1196,55 @@ export default function PosWorkspace() {
     setModal({ type: "receipt", sale });
   }
 
+  async function markSalePaid(sale: Sale) {
+    if (!supabase || !user || sale.status === "paid") return;
+    if (markingSaleInvoices.includes(sale.invoice)) return;
+
+    setMarkingSaleInvoices((current) => [...current, sale.invoice]);
+    try {
+      const { data, error } = await supabase
+        .from("sales")
+        .update({ status: "paid" })
+        .eq("owner_id", user.id)
+        .eq("invoice", sale.invoice)
+        .eq("status", "pending")
+        .select("*")
+        .maybeSingle();
+
+      if (error) {
+        showToast(`Could not mark ${sale.invoice} paid: ${error.message}`);
+        return;
+      }
+      if (!data) {
+        showToast(`${sale.invoice} is already paid or is no longer available`);
+        return;
+      }
+
+      const updatedSale = mapSaleRow(data);
+      setSales((current) =>
+        current.map((entry) =>
+          entry.invoice === updatedSale.invoice ? updatedSale : entry,
+        ),
+      );
+      showToast(`${sale.invoice} marked paid and locked`);
+    } catch (error: unknown) {
+      showToast(
+        error instanceof Error
+          ? `Could not mark ${sale.invoice} paid: ${error.message}`
+          : `Could not mark ${sale.invoice} paid.`,
+      );
+    } finally {
+      setMarkingSaleInvoices((current) =>
+        current.filter((invoice) => invoice !== sale.invoice),
+      );
+    }
+  }
+
   const navItems = [
     { name: "POS", icon: ShoppingCart },
     { name: "Dashboard", icon: LayoutDashboard },
     { name: "Products", icon: Package },
-    { name: "Sales history", icon: History },
+    { name: "Billings", icon: History },
     { name: "Settings", icon: Settings },
   ];
 
@@ -1183,6 +1260,51 @@ export default function PosWorkspace() {
   const todaySales = sales.filter((sale) => isToday(sale.createdAt));
   const todayRevenue = todaySales.reduce((sum, sale) => sum + sale.amount, 0);
   const totalRevenue = sales.reduce((sum, sale) => sum + sale.amount, 0);
+  const billingDateSales = sales.filter((sale) => {
+    const saleDate = new Date(sale.createdAt);
+    if (Number.isNaN(saleDate.getTime())) return false;
+    if (billingDatePreset === "all-time") return true;
+
+    let start: Date;
+    let end: Date;
+    if (billingDatePreset === "today") {
+      start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    } else if (billingDatePreset === "last-month") {
+      start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      end = new Date(today.getFullYear(), today.getMonth(), 1);
+    } else if (billingDatePreset === "last-year") {
+      start = new Date(today.getFullYear() - 1, 0, 1);
+      end = new Date(today.getFullYear(), 0, 1);
+    } else {
+      if (!billingStartDate || !billingEndDate) return false;
+      start = new Date(`${billingStartDate}T00:00:00`);
+      end = new Date(`${billingEndDate}T00:00:00`);
+      if (
+        Number.isNaN(start.getTime()) ||
+        Number.isNaN(end.getTime()) ||
+        end < start
+      ) {
+        return false;
+      }
+      end.setDate(end.getDate() + 1);
+    }
+
+    return saleDate >= start && saleDate < end;
+  });
+  const filteredBillingSales = billingDateSales.filter(
+    (sale) => billingStatusFilter === "all" || sale.status === billingStatusFilter,
+  );
+  const billingRevenue = billingDateSales.reduce(
+    (sum, sale) => sum + sale.amount,
+    0,
+  );
+  const paidRevenue = billingDateSales
+    .filter((sale) => sale.status === "paid")
+    .reduce((sum, sale) => sum + sale.amount, 0);
+  const pendingRevenue = billingDateSales
+    .filter((sale) => sale.status === "pending")
+    .reduce((sum, sale) => sum + sale.amount, 0);
   const weekStart = new Date(today);
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - 6);
@@ -1232,6 +1354,9 @@ export default function PosWorkspace() {
   const receiptMethod = receiptSale?.method ?? paymentMethod;
   const receiptCash = receiptSale?.cashReceived ?? cashReceived;
   const receiptChange = receiptSale?.change ?? change;
+  const receiptStatus = receiptSale?.status ?? saleStatus;
+  const receiptWaiter = receiptSale?.waiterName ?? waiterName;
+  const receiptTableNumber = receiptSale?.tableNumber ?? tableNumber;
   const receiptInvoice =
     receiptSale?.invoice ?? `${restaurant.invoicePrefix}-DRAFT`;
 
@@ -1540,12 +1665,23 @@ export default function PosWorkspace() {
                   )}
                   {cart.length > 0 && <button type="button" className="add-another" onClick={() => document.querySelector<HTMLInputElement>(".search-field input")?.focus()}><Plus size={14} /> Add another item</button>}
                 </div>
+                <div className="order-entry-details">
+                  <label><span>Waiter <small>Optional</small></span><input value={waiterName} onChange={(event) => setWaiterName(event.target.value)} placeholder="Waiter name" disabled={paymentSaving} /></label>
+                  <label><span>Table <small>Optional</small></span><input value={tableNumber} onChange={(event) => setTableNumber(event.target.value)} placeholder="Table number" disabled={paymentSaving} /></label>
+                </div>
+                <label className="order-payment-status">
+                  <span>Bill status</span>
+                  <select value={saleStatus} onChange={(event) => setSaleStatus(event.target.value as SaleStatus)} disabled={paymentSaving}>
+                    <option value="paid">Paid</option>
+                    <option value="pending">Pending</option>
+                  </select>
+                </label>
                 <div className="order-totals">
                   <div><span>Subtotal <small>{cart.reduce((count, item) => count + item.quantity, 0).toFixed(2).replace(/\.00$/, "")} items</small></span><b>{money(subtotal)}</b></div>
                   <label><span>Discount</span><span className="discount-entry">− <input aria-label="Discount in rupees" type="number" min="0" max={subtotal} value={discountInput} onChange={(event) => setDiscountInput(event.target.value)} /><small>PKR</small></span></label>
                   <div className="grand-total-row"><span>Total due</span><b>{money(total)}</b></div>
                 </div>
-                <button type="button" className="button button-primary charge-button" onClick={completePayment} disabled={paymentSaving}><span>{paymentSaving ? "Saving sale…" : "Charge customer"}</span><b>{money(total)}</b><ArrowRight size={16} /></button>
+                <button type="button" className="button button-primary charge-button" onClick={completePayment} disabled={paymentSaving}><span>{paymentSaving ? "Saving bill…" : saleStatus === "pending" ? "Save pending bill" : "Charge customer"}</span><b>{money(total)}</b><ArrowRight size={16} /></button>
               </section>
 
             </div>
@@ -1592,7 +1728,7 @@ export default function PosWorkspace() {
               </section>
             </div>
             <section className="panel recent-transactions">
-              <div className="panel-heading"><div><div className="section-kicker">THE LATEST</div><h2>Recent transactions</h2></div><button type="button" className="text-button" onClick={() => setActivePage("Sales history")}>View all <ArrowRight size={15} /></button></div>
+              <div className="panel-heading"><div><div className="section-kicker">THE LATEST</div><h2>Recent transactions</h2></div><button type="button" className="text-button" onClick={() => setActivePage("Billings")}>View all <ArrowRight size={15} /></button></div>
               <TransactionTable sales={sales.slice(0, 4)} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={previewSaleReceipt} />
             </section>
           </div>
@@ -1627,16 +1763,53 @@ export default function PosWorkspace() {
           </div>
         )}
 
-        {activePage === "Sales history" && (
+        {activePage === "Billings" && (
           <div className="content-page no-print">
             <div className="page-heading">
-              <div><div className="eyebrow"><span className="eyebrow-line" /> EVERY ORDER, IN ONE PLACE</div><h1>Sales history</h1><p>Look back on your service, one order at a time.</p></div>
-              <button type="button" className="button button-outline" onClick={() => showToast("Sales history exported")}><Download size={16} /> Export sales</button>
+              <div><div className="eyebrow"><span className="eyebrow-line" /> PAYMENT TRACKING</div><h1>Billings</h1><p>Review every bill, track pending balances, and mark settled orders paid.</p></div>
+              <button type="button" className="button button-outline" onClick={() => showToast("Billing report is ready to download")}><Download size={16} /> Export billings</button>
             </div>
-            <div className="sales-summary-strip"><span className="sales-summary-icon"><FileText size={18} /></span><span><b>{todaySales.length} orders</b><small>Today’s service</small></span><span className="sales-summary-divider" /><span><b>{money(todayRevenue)}</b><small>Net sales today</small></span><span className="sales-summary-divider" /><span className="sales-positive"><ArrowUpRight size={16} /> {sales.length}<small>saved transactions</small></span></div>
+            <div className="stats-grid billing-stat-grid">
+              <StatCard label="Total revenue" value={money(billingRevenue)} delta={`${billingDateSales.length} bills in selected dates`} icon={Wallet} color="green" />
+              <StatCard label="Paid" value={money(paidRevenue)} delta={`${billingDateSales.filter((sale) => sale.status === "paid").length} paid bills`} icon={Check} color="blue" />
+              <StatCard label="Pending" value={money(pendingRevenue)} delta={`${billingDateSales.filter((sale) => sale.status === "pending").length} outstanding bills`} icon={Clock3} color="orange" />
+            </div>
+            <div className="billing-filter-toolbar">
+              <label className="billing-filter-field">
+                <span>Date range</span>
+                <select value={billingDatePreset} onChange={(event) => setBillingDatePreset(event.target.value as BillingDatePreset)}>
+                  <option value="today">Today</option>
+                  <option value="last-month">Last month</option>
+                  <option value="last-year">Last year</option>
+                  <option value="custom">Custom date range</option>
+                  <option value="all-time">All time</option>
+                </select>
+              </label>
+              {billingDatePreset === "custom" && (
+                <div className="billing-custom-range">
+                  <label><span>From</span><input aria-label="Start date" type="date" value={billingStartDate} onChange={(event) => setBillingStartDate(event.target.value)} /></label>
+                  <label><span>To</span><input aria-label="End date" type="date" value={billingEndDate} onChange={(event) => setBillingEndDate(event.target.value)} /></label>
+                  {billingStartDate && billingEndDate && billingEndDate < billingStartDate && <small className="billing-range-error">End date must be on or after start date.</small>}
+                </div>
+              )}
+              <label className="billing-filter-field">
+                <span>Status</span>
+                <select value={billingStatusFilter} onChange={(event) => setBillingStatusFilter(event.target.value as "all" | SaleStatus)}>
+                  <option value="all">All statuses</option>
+                  <option value="paid">Paid</option>
+                  <option value="pending">Pending</option>
+                </select>
+              </label>
+            </div>
             <section className="panel sales-panel">
-              <div className="panel-heading sales-panel-heading"><div><div className="section-kicker">TRANSACTION LOG</div><h2>All transactions <span className="subtle-count">{sales.length} shown</span></h2></div><button type="button" className="select-pill" onClick={() => showToast("Showing all recent transactions")}>Today <ChevronDown size={14} /></button></div>
-              <TransactionTable sales={sales} onView={(sale) => setModal({ type: "invoice", sale })} onPrint={previewSaleReceipt} />
+              <div className="panel-heading sales-panel-heading"><div><div className="section-kicker">BILLING RECORDS</div><h2>Invoices <span className="subtle-count">{filteredBillingSales.length} shown</span></h2></div><span className="billing-period-label">{billingDatePreset === "last-month" ? "Previous calendar month" : billingDatePreset === "last-year" ? "Previous calendar year" : billingDatePreset === "custom" ? "Custom dates" : billingDatePreset === "all-time" ? "All dates" : "Today"}</span></div>
+              <TransactionTable
+                sales={filteredBillingSales}
+                onView={(sale) => setModal({ type: "invoice", sale })}
+                onPrint={previewSaleReceipt}
+                onMarkPaid={markSalePaid}
+                markingSaleInvoices={markingSaleInvoices}
+              />
             </section>
           </div>
         )}
@@ -1794,7 +1967,8 @@ export default function PosWorkspace() {
                     <small>{receiptSale?.date ?? clock?.toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" }) ?? "Today"}</small>
                     <small>Cashier: {user?.email ?? ""}</small>
                   </div>
-                  <div className="receipt-customer"><span>Customer</span><b>{receiptSale?.customer ?? "Walk-in customer"}</b></div>
+                  <div className="receipt-customer"><span>Customer</span><b>{receiptSale?.customer ?? "Walk-in customer"}</b><small>Waiter: {receiptWaiter || "—"}</small>{receiptTableNumber && <small>Table: {receiptTableNumber}</small>}</div>
+                  <div className={`receipt-status-row ${receiptStatus}`}><span>STATUS</span><b>{receiptStatus.toUpperCase()}</b></div>
                   <div className="receipt-items-heading"><span>ITEM</span><span>QTY</span><span>AMOUNT</span></div>
                   <div className="receipt-items">
                     {receiptItems.map((item) => (
@@ -1812,8 +1986,8 @@ export default function PosWorkspace() {
                     <div className="receipt-grand"><span>Total</span><b>{money(receiptTotal)}</b></div>
                   </div>
                   <div className="receipt-payment">
-                    <div><span>Payment</span><b>{receiptMethod}</b></div>
-                    {receiptMethod === "Cash" && <><div><span>Cash received</span><b>{money(receiptCash)}</b></div><div><span>Change</span><b>{money(receiptChange)}</b></div></>}
+                    <div><span>Payment method</span><b>{receiptMethod}</b></div>
+                    {receiptStatus === "paid" && receiptMethod === "Cash" && <><div><span>Cash received</span><b>{money(receiptCash)}</b></div><div><span>Change</span><b>{money(receiptChange)}</b></div></>}
                   </div>
                   <div className="receipt-thanks"><b>THANK YOU!</b><small>{restaurant.footer}</small></div>
                   <small className="receipt-code">{restaurant.invoicePrefix} · {receiptInvoice}</small>
@@ -1831,11 +2005,12 @@ export default function PosWorkspace() {
             <section className="modal-card invoice-modal print-area" role="dialog" aria-modal="true" aria-labelledby="invoice-title">
               <div className="modal-heading no-print"><span className="modal-icon"><ReceiptText size={19} /></span><button type="button" className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={18} /></button><div className="section-kicker">ORDER DETAILS</div><h2 id="invoice-title">Invoice {modal.sale.invoice}</h2><p>{modal.sale.date} · {modal.sale.customer}</p></div>
               <div className="invoice-preview">
-                <div className="invoice-preview-brand"><div className="receipt-brand-mark"><Image src={restaurant.logo || "/logo.jpg"} alt={`${restaurant.name} logo`} width={42} height={42} unoptimized loading="eager" onError={(event) => { if (!event.currentTarget.src.endsWith("/logo.jpg")) event.currentTarget.src = "/logo.jpg"; }} /></div><div><b>{restaurant.name}</b><small>{restaurant.address}</small><small>{restaurant.phone}</small></div><span className="invoice-status"><Check size={13} /> PAID</span></div>
+                <div className="invoice-preview-brand"><div className="receipt-brand-mark"><Image src={restaurant.logo || "/logo.jpg"} alt={`${restaurant.name} logo`} width={42} height={42} unoptimized loading="eager" onError={(event) => { if (!event.currentTarget.src.endsWith("/logo.jpg")) event.currentTarget.src = "/logo.jpg"; }} /></div><div><b>{restaurant.name}</b><small>{restaurant.address}</small><small>{restaurant.phone}</small></div><span className={`invoice-status ${modal.sale.status}`}>{modal.sale.status === "paid" ? <Check size={13} /> : <Clock3 size={13} />} {modal.sale.status.toUpperCase()}</span></div>
                 <div className="invoice-preview-meta"><span><small>INVOICE</small><b>{modal.sale.invoice}</b></span><span><small>PAYMENT</small><b>{modal.sale.method}</b></span><span><small>DATE & TIME</small><b>{modal.sale.date}</b></span></div>
+                <div className="invoice-service-meta"><span><small>WAITER</small><b>{modal.sale.waiterName || "—"}</b></span><span><small>TABLE</small><b>{modal.sale.tableNumber || "—"}</b></span></div>
                 <div className="invoice-preview-customer"><small>BILLED TO</small><b>{modal.sale.customer}</b></div>
                 <div className="invoice-preview-lines"><div className="invoice-line-head"><span>ITEM</span><span>QTY</span><span>AMOUNT</span></div>{modal.sale.items.length ? modal.sale.items.map((item) => <div className="invoice-line" key={item.key}><span>{item.name}</span><span>{item.pricing === "weight" ? `${item.quantity} kg` : item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>) : <div className="invoice-line"><span>Restaurant order</span><span>—</span><b>{money(modal.sale.amount)}</b></div>}</div>
-                <div className="invoice-total"><span>Total paid</span><b>{money(modal.sale.amount)}</b></div>
+                <div className="invoice-total"><span>Total</span><b>{money(modal.sale.amount)}</b></div>
                 <div className="invoice-footer">{restaurant.footer}</div>
               </div>
               <div className="modal-actions no-print"><button type="button" className="button button-quiet" onClick={() => setModal(null)}>Close</button><button type="button" className="button button-primary" onClick={() => window.print()}><Printer size={16} /> Print invoice</button></div>
@@ -1875,21 +2050,47 @@ function TransactionTable({
   sales,
   onView,
   onPrint,
+  onMarkPaid,
+  markingSaleInvoices = [],
 }: {
   sales: Sale[];
   onView: (sale: Sale) => void;
   onPrint: (sale: Sale) => void;
+  onMarkPaid?: (sale: Sale) => void;
+  markingSaleInvoices?: string[];
 }) {
   return (
     <div className="transactions-table">
-      <div className="transaction-head"><span>INVOICE</span><span>DATE & TIME</span><span>CUSTOMER</span><span>AMOUNT</span><span>PAYMENT</span><span /></div>
+      <div className="transaction-head"><span>INVOICE</span><span>DATE & TIME</span><span>CUSTOMER / SERVICE</span><span>AMOUNT</span><span>STATUS</span><span>PAYMENT</span><span>ACTIONS</span></div>
       {sales.map((sale) => (
         <div className="transaction-row" key={sale.invoice}>
-          <b className="invoice-number">{sale.invoice}</b><span>{sale.date}</span><span className="transaction-customer"><i>{sale.customer.split(" ").map((word) => word[0]).join("").slice(0, 2)}</i>{sale.customer}</span><b>{money(sale.amount)}</b><span className={`method-badge ${sale.method.toLowerCase().replace(" ", "-")}`}><span />{sale.method}</span>
-          <span className="transaction-actions"><button type="button" aria-label={`View ${sale.invoice}`} onClick={() => onView(sale)}><FileText size={15} /></button><button type="button" aria-label={`Print ${sale.invoice}`} onClick={() => onPrint(sale)}><Printer size={15} /></button></span>
+          <b className="invoice-number">{sale.invoice}</b>
+          <span>{sale.date}</span>
+          <span className="transaction-customer">
+            <i>{sale.customer.split(" ").map((word) => word[0]).join("").slice(0, 2)}</i>
+            <span><b>{sale.customer}</b><small>{sale.waiterName ? `Waiter: ${sale.waiterName}` : "Waiter: —"}{sale.tableNumber ? ` · Table ${sale.tableNumber}` : ""}</small></span>
+          </span>
+          <b className="transaction-amount">{money(sale.amount)}</b>
+          <span className={`sale-status-badge ${sale.status}`}>{sale.status}</span>
+          <span className={`method-badge ${sale.method.toLowerCase().replace(" ", "-")}`}><span />{sale.method}</span>
+          <span className="transaction-actions">
+            <button type="button" aria-label={`View ${sale.invoice}`} title="View invoice" onClick={() => onView(sale)}><FileText size={15} /></button>
+            <button type="button" aria-label={`Print ${sale.invoice}`} title="Print thermal receipt" onClick={() => onPrint(sale)}><Printer size={15} /></button>
+            {onMarkPaid && (
+              <button
+                type="button"
+                aria-label={sale.status === "paid" ? `${sale.invoice} is locked as paid` : `Mark ${sale.invoice} paid`}
+                title={sale.status === "paid" ? "Paid bills are locked" : "Mark as paid"}
+                disabled={sale.status === "paid" || markingSaleInvoices.includes(sale.invoice)}
+                onClick={() => onMarkPaid(sale)}
+              >
+                {sale.status === "paid" ? <LockKeyhole size={14} /> : <Check size={15} />}
+              </button>
+            )}
+          </span>
         </div>
       ))}
-      {sales.length === 0 && <div className="table-empty">Your completed orders will appear here.</div>}
+      {sales.length === 0 && <div className="table-empty">No bills match these filters.</div>}
     </div>
   );
 }

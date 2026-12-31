@@ -82,6 +82,7 @@ export type Database = {
           phone: string;
           footer: string;
           logo_url: string | null;
+          next_invoice_number: number;
           invoice_prefix: string;
           currency: string;
           updated_at: string;
@@ -93,6 +94,7 @@ export type Database = {
           phone?: string;
           footer?: string;
           logo_url?: string | null;
+          next_invoice_number?: number;
           invoice_prefix?: string;
           currency?: string;
           updated_at?: string;
@@ -104,6 +106,7 @@ export type Database = {
           phone?: string;
           footer?: string;
           logo_url?: string | null;
+          next_invoice_number?: number;
           invoice_prefix?: string;
           currency?: string;
           updated_at?: string;
@@ -123,6 +126,9 @@ export type Database = {
           cash_received: number;
           change: number;
           items: Json;
+          waiter_name: string | null;
+          table_number: string | null;
+          status: string;
         },
         {
           id?: number;
@@ -137,6 +143,9 @@ export type Database = {
           cash_received: number;
           change: number;
           items: Json;
+          waiter_name?: string | null;
+          table_number?: string | null;
+          status?: string;
         },
         {
           id?: number;
@@ -151,6 +160,9 @@ export type Database = {
           cash_received?: number;
           change?: number;
           items?: Json;
+          waiter_name?: string | null;
+          table_number?: string | null;
+          status?: string;
         }
       >;
     };
