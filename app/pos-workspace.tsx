@@ -1363,15 +1363,22 @@ export default function PosWorkspace() {
           onClick={() => setActivePage("POS")}
           aria-label="Khan G Foods home"
         >
-          <span className="brand-mark">
-            {restaurant.logo ? (
-              <span
-                className="brand-logo-image"
-                role="img"
-                aria-label={`${restaurant.name} logo`}
-                style={{ backgroundImage: `url("${restaurant.logo}")` }}
-              />
-            ) : (
+          <span
+            className="brand-mark"
+            role={restaurant.logo ? "img" : undefined}
+            aria-label={restaurant.logo ? `${restaurant.name} logo` : undefined}
+            style={
+              restaurant.logo
+                ? {
+                    backgroundImage: `url("${restaurant.logo}")`,
+                    backgroundPosition: "center",
+                    backgroundRepeat: "no-repeat",
+                    backgroundSize: "contain",
+                  }
+                : undefined
+            }
+          >
+            {!restaurant.logo && (
               <UtensilsCrossed size={21} strokeWidth={2.25} />
             )}
           </span>

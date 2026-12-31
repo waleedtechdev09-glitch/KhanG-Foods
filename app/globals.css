@@ -70,7 +70,6 @@ button:disabled { cursor: not-allowed; }
   box-shadow: 0 4px 10px #08745729;
 }
 .brand-mark { width: 37px; height: 37px; overflow: hidden; border-radius: 12px; background: #080706; }
-.brand-logo-image { display: block; width: 100%; height: 100%; background-position: center; background-repeat: no-repeat; background-size: contain; }
 .receipt-brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand-copy { display: flex; min-width: 0; flex-direction: column; }
 .brand-copy strong { font-family: Georgia, serif; font-size: 16px; font-weight: 700; letter-spacing: -.35px; white-space: nowrap; }
