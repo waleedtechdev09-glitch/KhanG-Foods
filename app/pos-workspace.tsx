@@ -1365,12 +1365,11 @@ export default function PosWorkspace() {
         >
           <span className="brand-mark">
             {restaurant.logo ? (
-              <Image
-                src={restaurant.logo}
-                alt={`${restaurant.name} logo`}
-                width={37}
-                height={37}
-                unoptimized
+              <span
+                className="brand-logo-image"
+                role="img"
+                aria-label={`${restaurant.name} logo`}
+                style={{ backgroundImage: `url("${restaurant.logo}")` }}
               />
             ) : (
               <UtensilsCrossed size={21} strokeWidth={2.25} />
