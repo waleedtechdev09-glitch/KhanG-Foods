@@ -106,7 +106,7 @@ create trigger sales_guard_paid_updates
   before update on public.sales
   for each row execute function public.guard_paid_sale_updates();
 
-grant update (status) on public.sales to authenticated;
+grant update on public.sales to authenticated;
 
 drop policy if exists "Users mark their own pending sales paid" on public.sales;
 create policy "Users mark their own pending sales paid"

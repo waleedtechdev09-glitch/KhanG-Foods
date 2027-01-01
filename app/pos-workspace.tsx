@@ -45,7 +45,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
+import type { Session, User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "../lib/supabase/client";
 import type { Database, Json } from "../lib/supabase/database.types";
 
@@ -53,6 +53,7 @@ type Category = string;
 type Pricing = "piece" | "weight";
 type SaleStatus = "paid" | "pending";
 type BillingDatePreset = "today" | "last-month" | "last-year" | "custom" | "all-time";
+type DropdownOption = { value: string; label: string };
 type Product = {
   id: number;
   name: string;
@@ -125,8 +126,6 @@ type CategoryRow = Database["public"]["Tables"]["categories"]["Row"];
 type SaleRow = Database["public"]["Tables"]["sales"]["Row"];
 type SettingsRow = Database["public"]["Tables"]["restaurant_settings"]["Row"];
 
-const AUTH_SESSION_STARTED_AT_KEY = "khan-g-foods-auth-session-started-at";
-const AUTH_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RESTAURANT_LOGO_CACHE_KEY = "khan-g-foods-restaurant-logo";
 const money = (value: number) =>
   `Rs. ${Math.round(value).toLocaleString("en-PK")}`;
@@ -299,8 +298,8 @@ function AuthLayout({
   return (
     <main className="auth-screen">
       <div className="auth-layout">
-        <section className="auth-story">
-          <div className="auth-story-brand">
+        <section className="auth-card">
+          <div className="auth-card-brand">
             <span className="auth-brand">
               <Image
                 src={brandLogo || "/logo.jpg"}
@@ -315,26 +314,12 @@ function AuthLayout({
                 }}
               />
             </span>
-            <span><b>KHAN G FOODS</b><small>RESTAURANT OPERATIONS</small></span>
+            <span className="auth-card-brand-copy"><b>KHAN G FOODS</b><small>RESTAURANT & CAFE</small></span>
           </div>
-          <div className="auth-story-copy">
-            <span className="auth-story-kicker"><i /> MADE FOR THE MOMENT</span>
-            <h1>Keep the rush<br />running <em>smoothly.</em></h1>
-            <p>Orders, menu, receipts, and daily numbers — ready in one calm workspace.</p>
-          </div>
-          <div className="auth-story-points">
-            <span><ShoppingCart size={16} /><b>Quick checkout</b></span>
-            <span><ReceiptText size={16} /><b>Thermal-ready receipts</b></span>
-            <span><ShieldCheck size={16} /><b>Private restaurant data</b></span>
-          </div>
-          <div className="auth-story-foot">YOUR SERVICE · YOUR MENU · YOUR NUMBERS</div>
-        </section>
-        <section className="auth-card">
-          <span className="auth-card-eyebrow">{eyebrow}</span>
+          {eyebrow && <span className="auth-card-eyebrow">{eyebrow}</span>}
           <h2>{title}</h2>
           <p className="auth-card-description">{description}</p>
           {children}
-          <div className="auth-security"><ShieldCheck size={14} /> Protected by Supabase Auth and row-level access</div>
         </section>
       </div>
     </main>
@@ -376,12 +361,10 @@ export default function PosWorkspace() {
   const [restaurant, setRestaurant] = useState<RestaurantSettings>(defaultRestaurant);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [authNotice, setAuthNotice] = useState("");
   const [dataLoading, setDataLoading] = useState(false);
   const [dataReady, setDataReady] = useState(false);
   const [dataError, setDataError] = useState("");
@@ -394,6 +377,67 @@ export default function PosWorkspace() {
   const previousAuthUserId = useRef<string | null>(null);
   const pendingAutoPrintInvoice = useRef<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  function printThermalReceipt() {
+    const paper = document.querySelector<HTMLElement>(
+      ".thermal-print-area .receipt-paper",
+    );
+    if (!paper) return;
+
+    // Collect the @media print rules so the receipt can be measured as it will print.
+    const printRules: string[] = [];
+    const collect = (rules: CSSRuleList) => {
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSMediaRule && rule.media.mediaText === "print") {
+          for (const inner of Array.from(rule.cssRules)) {
+            if (inner instanceof CSSStyleRule) printRules.push(inner.cssText);
+          }
+        } else if ("cssRules" in rule) {
+          collect((rule as CSSGroupingRule).cssRules);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        collect(sheet.cssRules);
+      } catch {
+        // Cross-origin stylesheets cannot be read.
+      }
+    }
+
+    const overrides = `
+      html, body { width: 80mm !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
+      .modal-backdrop, .thermal-print-area, .thermal-print-area .receipt-panel { width: 80mm !important; }
+      .thermal-print-area .receipt-paper {
+        width: 72mm !important; max-width: 72mm !important;
+        margin: 0 auto !important; padding: 2mm !important; box-shadow: none !important;
+      }
+    `;
+
+    const printStyles = document.createElement("style");
+    printStyles.textContent = printRules.join("\n") + overrides;
+    document.head.appendChild(printStyles);
+    const heightMm = Math.ceil((paper.getBoundingClientRect().height * 25.4) / 96) + 4;
+
+    // "80mm auto" is invalid CSS, so the page needs a real height.
+    const pageSize = `size: 80mm ${Math.max(heightMm, 81)}mm; margin: 0;`;
+    printStyles.media = "print";
+    printStyles.textContent = `
+      @page { ${pageSize} }
+      @page thermalReceipt { ${pageSize} }
+      ${overrides}
+    `;
+
+    let cleanupTimer = 0;
+    const cleanup = () => {
+      printStyles.remove();
+      window.removeEventListener("afterprint", cleanup);
+      window.clearTimeout(cleanupTimer);
+    };
+    window.addEventListener("afterprint", cleanup, { once: true });
+    cleanupTimer = window.setTimeout(cleanup, 60_000);
+    window.print();
+  }
 
   useEffect(() => {
     const updateClock = () => setClock(new Date());
@@ -458,7 +502,7 @@ export default function PosWorkspace() {
           return;
         }
         pendingAutoPrintInvoice.current = null;
-        window.print();
+        printThermalReceipt();
       });
     });
 
@@ -491,64 +535,14 @@ export default function PosWorkspace() {
       setAuthError("");
       setAuthLoading(false);
     };
-    const handleSession = (
-      session: Session | null,
-      event?: AuthChangeEvent,
-    ) => {
-      try {
-        if (!session) {
-          window.localStorage.removeItem(AUTH_SESSION_STARTED_AT_KEY);
-          updateUser(null);
-          return;
-        }
-
-        const now = Date.now();
-        const startedAt = Number(
-          window.localStorage.getItem(AUTH_SESSION_STARTED_AT_KEY),
-        );
-        if (
-          event === "SIGNED_IN" ||
-          !Number.isFinite(startedAt) ||
-          startedAt <= 0
-        ) {
-          window.localStorage.setItem(
-            AUTH_SESSION_STARTED_AT_KEY,
-            String(now),
-          );
-        } else if (now - startedAt >= AUTH_SESSION_MAX_AGE_MS) {
-          window.localStorage.removeItem(AUTH_SESSION_STARTED_AT_KEY);
-          updateUser(null);
-          setAuthNotice(
-            "Your 30-day login period has ended. Please sign in again.",
-          );
-          window.setTimeout(() => {
-            void supabase.auth.signOut().then(({ error }) => {
-              if (error) setAuthError(error.message);
-            });
-          }, 0);
-          return;
-        }
-
-        updateUser(session.user);
-      } catch (error: unknown) {
-        updateUser(null);
-        setAuthError(
-          error instanceof Error
-            ? `Unable to validate your 30-day login period: ${error.message}`
-            : "Unable to validate your 30-day login period.",
-        );
-        window.setTimeout(() => {
-          void supabase.auth.signOut().then(({ error: signOutError }) => {
-            if (signOutError) setAuthError(signOutError.message);
-          });
-        }, 0);
-      }
+    const handleSession = (session: Session | null) => {
+      updateUser(session?.user ?? null);
     };
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
-      handleSession(session, _event);
+      handleSession(session);
     });
 
     void supabase.auth
@@ -683,25 +677,12 @@ export default function PosWorkspace() {
 
     setAuthSubmitting(true);
     setAuthError("");
-    setAuthNotice("");
     try {
-      if (authMode === "sign-in") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: authEmail.trim(),
-          password: authPassword,
-        });
-        if (error) setAuthError(error.message);
-      } else {
-        const { data, error } = await supabase.auth.signUp({
-          email: authEmail.trim(),
-          password: authPassword,
-        });
-        if (error) {
-          setAuthError(error.message);
-        } else if (!data.session) {
-          setAuthNotice("Check your email to confirm your account, then sign in.");
-        }
-      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: authEmail.trim(),
+        password: authPassword,
+      });
+      if (error) setAuthError(error.message);
     } catch (error: unknown) {
       setAuthError(
         error instanceof Error ? error.message : "Authentication failed.",
@@ -720,7 +701,6 @@ export default function PosWorkspace() {
     }
     setActivePage("POS");
     setCart([]);
-    setAuthNotice("");
     showToast("Signed out");
   }
 
@@ -1134,7 +1114,7 @@ export default function PosWorkspace() {
 
   function printReceipt() {
     pendingAutoPrintInvoice.current = null;
-    window.print();
+    printThermalReceipt();
   }
 
   async function completePayment() {
@@ -1295,13 +1275,13 @@ export default function PosWorkspace() {
   const filteredBillingSales = billingDateSales.filter(
     (sale) => billingStatusFilter === "all" || sale.status === billingStatusFilter,
   );
-  const billingRevenue = billingDateSales.reduce(
+  const paidBillingSales = billingDateSales.filter(
+    (sale) => sale.status === "paid",
+  );
+  const billingRevenue = paidBillingSales.reduce(
     (sum, sale) => sum + sale.amount,
     0,
   );
-  const paidRevenue = billingDateSales
-    .filter((sale) => sale.status === "paid")
-    .reduce((sum, sale) => sum + sale.amount, 0);
   const pendingRevenue = billingDateSales
     .filter((sale) => sale.status === "pending")
     .reduce((sum, sale) => sum + sale.amount, 0);
@@ -1359,6 +1339,17 @@ export default function PosWorkspace() {
   const receiptTableNumber = receiptSale?.tableNumber ?? tableNumber;
   const receiptInvoice =
     receiptSale?.invoice ?? `${restaurant.invoicePrefix}-DRAFT`;
+  const waiterNames = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          sales
+            .map((sale) => sale.waiterName.trim())
+            .filter((name) => name.length > 0),
+        ),
+      ),
+    [sales],
+  );
 
   if (!supabase) {
     return (
@@ -1393,11 +1384,9 @@ export default function PosWorkspace() {
   if (!user) {
     return (
       <AuthLayout
-        eyebrow={authMode === "sign-in" ? "OWNER SIGN IN" : "GET STARTED"}
-        title={authMode === "sign-in" ? "Welcome back" : "Your workspace starts here"}
-        description={authMode === "sign-in"
-          ? "Sign in to pick up right where your service left off."
-          : "Create your owner account to securely save your restaurant workspace."}
+        eyebrow=""
+        title="Welcome back"
+        description="Sign in to pick up right where your service left off."
       >
           <form className="auth-form" onSubmit={submitAuth}>
             <label className="form-field">
@@ -1414,7 +1403,7 @@ export default function PosWorkspace() {
               <span>Password</span>
               <input
                 type="password"
-                autoComplete={authMode === "sign-in" ? "current-password" : "new-password"}
+                autoComplete="current-password"
                 minLength={8}
                 required
                 value={authPassword}
@@ -1422,29 +1411,11 @@ export default function PosWorkspace() {
               />
             </label>
             {authError && <p className="auth-message error">{authError}</p>}
-            {authNotice && <p className="auth-message">{authNotice}</p>}
             <button type="submit" className="button button-primary auth-submit" disabled={authSubmitting}>
-              {authSubmitting
-                ? "Please wait…"
-                : authMode === "sign-in"
-                  ? "Sign in"
-                  : "Create account"}
+              {authSubmitting ? "Please wait…" : "Sign in"}
               {!authSubmitting && <ArrowRight size={15} />}
             </button>
           </form>
-          <button
-            type="button"
-            className="auth-mode-toggle"
-            onClick={() => {
-              setAuthMode((mode) => mode === "sign-in" ? "sign-up" : "sign-in");
-              setAuthError("");
-              setAuthNotice("");
-            }}
-          >
-            {authMode === "sign-in"
-              ? "New to Khan G Foods? Create account"
-              : "Already have an account? Sign in"}
-          </button>
       </AuthLayout>
     );
   }
@@ -1666,16 +1637,31 @@ export default function PosWorkspace() {
                   {cart.length > 0 && <button type="button" className="add-another" onClick={() => document.querySelector<HTMLInputElement>(".search-field input")?.focus()}><Plus size={14} /> Add another item</button>}
                 </div>
                 <div className="order-entry-details">
-                  <label><span>Waiter <small>Optional</small></span><input value={waiterName} onChange={(event) => setWaiterName(event.target.value)} placeholder="Waiter name" disabled={paymentSaving} /></label>
+                  <div className="waiter-field">
+                    <span>Waiter <small>Optional</small></span>
+                    <WaiterNameDropdown
+                      value={waiterName}
+                      options={waiterNames}
+                      onChange={setWaiterName}
+                      disabled={paymentSaving}
+                    />
+                  </div>
                   <label><span>Table <small>Optional</small></span><input value={tableNumber} onChange={(event) => setTableNumber(event.target.value)} placeholder="Table number" disabled={paymentSaving} /></label>
                 </div>
-                <label className="order-payment-status">
+                <div className="order-payment-status">
                   <span>Bill status</span>
-                  <select value={saleStatus} onChange={(event) => setSaleStatus(event.target.value as SaleStatus)} disabled={paymentSaving}>
-                    <option value="paid">Paid</option>
-                    <option value="pending">Pending</option>
-                  </select>
-                </label>
+                  <StyledDropdown
+                    ariaLabel="Bill status"
+                    disabled={paymentSaving}
+                    id="sale-status"
+                    onChange={(value) => setSaleStatus(value as SaleStatus)}
+                    options={[
+                      { value: "paid", label: "Paid" },
+                      { value: "pending", label: "Pending" },
+                    ]}
+                    value={saleStatus}
+                  />
+                </div>
                 <div className="order-totals">
                   <div><span>Subtotal <small>{cart.reduce((count, item) => count + item.quantity, 0).toFixed(2).replace(/\.00$/, "")} items</small></span><b>{money(subtotal)}</b></div>
                   <label><span>Discount</span><span className="discount-entry">− <input aria-label="Discount in rupees" type="number" min="0" max={subtotal} value={discountInput} onChange={(event) => setDiscountInput(event.target.value)} /><small>PKR</small></span></label>
@@ -1742,7 +1728,7 @@ export default function PosWorkspace() {
             </div>
             <div className="product-toolbar">
               <label className="search-field"><Search size={17} /><input placeholder="Search products..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-              <div className="toolbar-categories"><Grid2X2 size={15} /><select aria-label="Filter products by category" value={category} onChange={(event) => setCategory(event.target.value)}>{categoryTabs.map((item) => <option key={item}>{item}</option>)}</select></div>
+              <div className="toolbar-categories"><Grid2X2 size={15} /><StyledDropdown ariaLabel="Filter products by category" className="category-dropdown" id="product-filter-category" onChange={setCategory} options={categoryTabs.map((item) => ({ value: item, label: item }))} value={category} /></div>
               <span className="product-count">{filteredProducts.length} products</span>
             </div>
             <section className="panel product-management">
@@ -1765,41 +1751,53 @@ export default function PosWorkspace() {
 
         {activePage === "Billings" && (
           <div className="content-page no-print">
-            <div className="page-heading">
-              <div><div className="eyebrow"><span className="eyebrow-line" /> PAYMENT TRACKING</div><h1>Billings</h1><p>Review every bill, track pending balances, and mark settled orders paid.</p></div>
-              <button type="button" className="button button-outline" onClick={() => showToast("Billing report is ready to download")}><Download size={16} /> Export billings</button>
+            <div className="page-heading billing-page-heading">
+              <div><h1>Billings</h1><p>Review every bill, track pending balances, and mark settled orders paid.</p></div>
+              <div className="billing-heading-tools">
+                <div className="billing-filter-toolbar">
+                  <div className="billing-filter-field">
+                    <span>Date range</span>
+                    <StyledDropdown
+                      ariaLabel="Filter billings by date range"
+                      id="billing-date-range"
+                      onChange={(value) => setBillingDatePreset(value as BillingDatePreset)}
+                      options={[
+                        { value: "today", label: "Today" },
+                        { value: "last-month", label: "Last month" },
+                        { value: "last-year", label: "Last year" },
+                        { value: "custom", label: "Custom date range" },
+                        { value: "all-time", label: "All time" },
+                      ]}
+                      value={billingDatePreset}
+                    />
+                  </div>
+                  <div className="billing-filter-field">
+                    <span>Status</span>
+                    <StyledDropdown
+                      ariaLabel="Filter billings by status"
+                      id="billing-status"
+                      onChange={(value) => setBillingStatusFilter(value as "all" | SaleStatus)}
+                      options={[
+                        { value: "all", label: "All statuses" },
+                        { value: "paid", label: "Paid" },
+                        { value: "pending", label: "Pending" },
+                      ]}
+                      value={billingStatusFilter}
+                    />
+                  </div>
+                </div>
+                {billingDatePreset === "custom" && (
+                  <div className="billing-custom-range">
+                    <label><span>From</span><input aria-label="Start date" type="date" value={billingStartDate} onChange={(event) => setBillingStartDate(event.target.value)} /></label>
+                    <label><span>To</span><input aria-label="End date" type="date" value={billingEndDate} onChange={(event) => setBillingEndDate(event.target.value)} /></label>
+                    {billingStartDate && billingEndDate && billingEndDate < billingStartDate && <small className="billing-range-error">End date must be on or after start date.</small>}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="stats-grid billing-stat-grid">
-              <StatCard label="Total revenue" value={money(billingRevenue)} delta={`${billingDateSales.length} bills in selected dates`} icon={Wallet} color="green" />
-              <StatCard label="Paid" value={money(paidRevenue)} delta={`${billingDateSales.filter((sale) => sale.status === "paid").length} paid bills`} icon={Check} color="blue" />
+              <StatCard label="Total revenue" value={money(billingRevenue)} delta={`${paidBillingSales.length} paid bills in selected dates`} icon={Wallet} color="green" />
               <StatCard label="Pending" value={money(pendingRevenue)} delta={`${billingDateSales.filter((sale) => sale.status === "pending").length} outstanding bills`} icon={Clock3} color="orange" />
-            </div>
-            <div className="billing-filter-toolbar">
-              <label className="billing-filter-field">
-                <span>Date range</span>
-                <select value={billingDatePreset} onChange={(event) => setBillingDatePreset(event.target.value as BillingDatePreset)}>
-                  <option value="today">Today</option>
-                  <option value="last-month">Last month</option>
-                  <option value="last-year">Last year</option>
-                  <option value="custom">Custom date range</option>
-                  <option value="all-time">All time</option>
-                </select>
-              </label>
-              {billingDatePreset === "custom" && (
-                <div className="billing-custom-range">
-                  <label><span>From</span><input aria-label="Start date" type="date" value={billingStartDate} onChange={(event) => setBillingStartDate(event.target.value)} /></label>
-                  <label><span>To</span><input aria-label="End date" type="date" value={billingEndDate} onChange={(event) => setBillingEndDate(event.target.value)} /></label>
-                  {billingStartDate && billingEndDate && billingEndDate < billingStartDate && <small className="billing-range-error">End date must be on or after start date.</small>}
-                </div>
-              )}
-              <label className="billing-filter-field">
-                <span>Status</span>
-                <select value={billingStatusFilter} onChange={(event) => setBillingStatusFilter(event.target.value as "all" | SaleStatus)}>
-                  <option value="all">All statuses</option>
-                  <option value="paid">Paid</option>
-                  <option value="pending">Pending</option>
-                </select>
-              </label>
             </div>
             <section className="panel sales-panel">
               <div className="panel-heading sales-panel-heading"><div><div className="section-kicker">BILLING RECORDS</div><h2>Invoices <span className="subtle-count">{filteredBillingSales.length} shown</span></h2></div><span className="billing-period-label">{billingDatePreset === "last-month" ? "Previous calendar month" : billingDatePreset === "last-year" ? "Previous calendar year" : billingDatePreset === "custom" ? "Custom dates" : billingDatePreset === "all-time" ? "All dates" : "Today"}</span></div>
@@ -1809,6 +1807,7 @@ export default function PosWorkspace() {
                 onPrint={previewSaleReceipt}
                 onMarkPaid={markSalePaid}
                 markingSaleInvoices={markingSaleInvoices}
+                showPayment={false}
               />
             </section>
           </div>
@@ -1840,7 +1839,7 @@ export default function PosWorkspace() {
                 <section className="panel settings-card" id="receipt-preferences">
                   <div className="settings-card-heading"><span className="settings-icon"><ReceiptText size={17} /></span><div><h2>Receipt preferences</h2><p>Fine-tune your thermal and printed invoices.</p></div></div>
                   <div className="form-grid">
-                    <label className="form-field"><span>Currency</span><select value={restaurant.currency} onChange={(event) => setRestaurant((current) => ({ ...current, currency: event.target.value }))}><option value="PKR">PKR — Pakistani Rupee</option></select></label>
+                    <div className="form-field"><span>Currency</span><StyledDropdown ariaLabel="Currency" id="restaurant-currency" onChange={(value) => setRestaurant((current) => ({ ...current, currency: value }))} options={[{ value: "PKR", label: "PKR — Pakistani Rupee" }]} value={restaurant.currency} /></div>
                     <label className="form-field"><span>Invoice prefix</span><input value={restaurant.invoicePrefix} onChange={(event) => setRestaurant((current) => ({ ...current, invoicePrefix: event.target.value }))} /></label>
                     <label className="form-field field-wide"><span>Invoice footer message</span><input value={restaurant.footer} onChange={(event) => setRestaurant((current) => ({ ...current, footer: event.target.value }))} /></label>
                   </div>
@@ -1858,7 +1857,7 @@ export default function PosWorkspace() {
             <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="custom-sale-title">
               <div className="modal-heading"><span className="modal-icon"><Sparkles size={19} /></span><button type="button" className="modal-close" aria-label="Close dialog" onClick={() => setModal(null)}><X size={18} /></button><div className="section-kicker">ONE-OFF MENU ITEM</div><h2 id="custom-sale-title">Quick custom sale</h2><p>Add something special without changing your saved menu prices.</p></div>
               <form className="modal-form" onSubmit={addCustomItem}>
-                <label className="form-field"><span>Start from a menu item <small>Optional</small></span><select value={customProduct} onChange={(event) => { setCustomProduct(event.target.value); const selected = products.find((product) => product.id === Number(event.target.value)); if (selected) { setCustomName(selected.name); setCustomPrice(String(selected.price)); } }}><option value="">Choose a product or add your own</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} · {money(product.price)}{product.pricing === "weight" ? " / kg" : ""}</option>)}</select></label>
+                <div className="form-field"><span>Start from a menu item <small>Optional</small></span><StyledDropdown ariaLabel="Start from a menu item" id="custom-sale-product" onChange={(value) => { setCustomProduct(value); const selected = products.find((product) => product.id === Number(value)); if (selected) { setCustomName(selected.name); setCustomPrice(String(selected.price)); } }} options={[{ value: "", label: "Choose a product or add your own" }, ...products.map((product) => ({ value: String(product.id), label: `${product.name} · ${money(product.price)}${product.pricing === "weight" ? " / kg" : ""}` }))]} searchable value={customProduct} /></div>
                 <label className="form-field"><span>Product name</span><input required placeholder="e.g. Chef’s special platter" value={customName} onChange={(event) => setCustomName(event.target.value)} /></label>
                 <div className="form-grid modal-price-grid"><label className="form-field"><span>Custom selling price</span><div className="input-prefix"><span>Rs.</span><input required type="number" min="1" step="1" placeholder="0" value={customPrice} onChange={(event) => setCustomPrice(event.target.value)} /></div></label><label className="form-field"><span>Quantity</span><input required type="number" min="0.25" step="0.25" value={customQuantity} onChange={(event) => setCustomQuantity(event.target.value)} /></label></div>
                 <label className="form-field"><span>Note for the kitchen <small>Optional</small></span><textarea rows={2} placeholder="Any special instructions..." value={customNotes} onChange={(event) => setCustomNotes(event.target.value)} /></label>
@@ -1928,7 +1927,7 @@ export default function PosWorkspace() {
               <form className="modal-form" onSubmit={saveProduct}>
                 <label className="form-field"><span>Product name</span><input required autoFocus value={productForm.name} onChange={(event) => setProductForm((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. House special" /></label>
                 <div className="form-grid"><label className="form-field"><span>Category</span><input required list="saved-product-categories" value={productForm.category} onChange={(event) => setProductForm((current) => ({ ...current, category: event.target.value }))} placeholder="Enter a category" /><datalist id="saved-product-categories">{categories.map((item) => <option key={item} value={item} />)}</datalist></label><label className="form-field"><span>Price (PKR)</span><input required type="number" min="1" value={productForm.price} onChange={(event) => setProductForm((current) => ({ ...current, price: event.target.value }))} /></label></div>
-                <label className="form-field"><span>Pricing method</span><select value={productForm.pricing} onChange={(event) => setProductForm((current) => ({ ...current, pricing: event.target.value as Pricing }))}><option value="piece">Per piece</option><option value="weight">By weight (per kg)</option></select></label>
+                <div className="form-field"><span>Pricing method</span><StyledDropdown ariaLabel="Pricing method" id="product-pricing-method" onChange={(value) => setProductForm((current) => ({ ...current, pricing: value as Pricing }))} options={[{ value: "piece", label: "Per piece" }, { value: "weight", label: "By weight (per kg)" }]} value={productForm.pricing} /></div>
                 <label className="form-field"><span>Product image URL <small>Optional</small></span><input type="url" value={productForm.image} onChange={(event) => setProductForm((current) => ({ ...current, image: event.target.value }))} placeholder="https://..." /></label>
                 <label className="form-field"><span>Upload product image <small>Stored in Supabase Storage · 5 MB max</small></span><input type="file" accept="image/png,image/jpeg,image/webp" disabled={productImageUploading} onChange={handleProductImageUpload} /></label>
                 <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setModal(null)}>Cancel</button><button type="submit" className="button button-primary" disabled={productSaving || productImageUploading}><Check size={16} /> {productSaving ? "Saving…" : productImageUploading ? "Uploading…" : modal.product ? "Save changes" : "Add product"}</button></div>
@@ -1956,19 +1955,27 @@ export default function PosWorkspace() {
                       height={64}
                       unoptimized
                       loading="eager"
+                      onError={(event) => {
+                        if (!event.currentTarget.src.endsWith("/logo.jpg")) {
+                          event.currentTarget.src = "/logo.jpg";
+                        }
+                      }}
                     />
-                    <span className="receipt-title">CASH RECEIPT</span>
+                    <span className="receipt-title">ORDER RECEIPT</span>
                     <h2>{restaurant.name}</h2>
-                    <p>{restaurant.address}</p>
-                    <p>{restaurant.phone}</p>
+                    {restaurant.address && <p>{restaurant.address}</p>}
+                    {restaurant.phone && <p>{restaurant.phone}</p>}
                   </div>
                   <div className="receipt-meta">
                     <span>INVOICE</span><b>#{receiptInvoice}</b>
                     <small>{receiptSale?.date ?? clock?.toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" }) ?? "Today"}</small>
-                    <small>Cashier: {user?.email ?? ""}</small>
                   </div>
-                  <div className="receipt-customer"><span>Customer</span><b>{receiptSale?.customer ?? "Walk-in customer"}</b><small>Waiter: {receiptWaiter || "—"}</small>{receiptTableNumber && <small>Table: {receiptTableNumber}</small>}</div>
-                  <div className={`receipt-status-row ${receiptStatus}`}><span>STATUS</span><b>{receiptStatus.toUpperCase()}</b></div>
+                  <div className="receipt-service">
+                    <span><small>WAITER</small><b>{receiptWaiter || "—"}</b></span>
+                    <span><small>TABLE</small><b>{receiptTableNumber || "—"}</b></span>
+                  </div>
+                  <div className="receipt-customer"><span>Customer</span><b>{receiptSale?.customer ?? "Walk-in customer"}</b></div>
+                  <div className={`receipt-status-row ${receiptStatus}`}><span>AMOUNT STATUS</span><b>{receiptStatus.toUpperCase()}</b><strong>{money(receiptTotal)}</strong></div>
                   <div className="receipt-items-heading"><span>ITEM</span><span>QTY</span><span>AMOUNT</span></div>
                   <div className="receipt-items">
                     {receiptItems.map((item) => (
@@ -2045,22 +2052,297 @@ function StatCard({
   );
 }
 
+function StyledDropdown({
+  ariaLabel,
+  className = "",
+  disabled = false,
+  id,
+  onChange,
+  options,
+  searchable = false,
+  value,
+}: {
+  ariaLabel: string;
+  className?: string;
+  disabled?: boolean;
+  id: string;
+  onChange: (value: string) => void;
+  options: DropdownOption[];
+  searchable?: boolean;
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [searchQuery, setSearchQuery] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const selectedOption = options.find((option) => option.value === value);
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const visibleOptions = searchable
+    ? options.filter((option) => option.label.toLocaleLowerCase().includes(normalizedSearch))
+    : options;
+  const listId = `${id}-options`;
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) {
+        setOpen(false);
+        setActiveIndex(-1);
+        setSearchQuery("");
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && activeIndex >= 0) {
+      document.getElementById(`${id}-option-${activeIndex}`)?.focus();
+    }
+  }, [activeIndex, id, open]);
+
+  function moveFocus(currentIndex: number, direction: -1 | 1) {
+    if (!visibleOptions.length) return;
+    const nextIndex = (currentIndex + direction + visibleOptions.length) % visibleOptions.length;
+    setActiveIndex(nextIndex);
+  }
+
+  function closeDropdown(restoreFocus = false) {
+    setOpen(false);
+    setActiveIndex(-1);
+    setSearchQuery("");
+    if (restoreFocus) triggerRef.current?.focus();
+  }
+
+  return (
+    <div className={`styled-dropdown ${className}`} ref={dropdownRef}>
+      <button
+        aria-controls={listId}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        className="styled-dropdown-trigger"
+        disabled={disabled}
+        id={`${id}-trigger`}
+        onClick={() => {
+          setOpen((current) => !current);
+          setActiveIndex(-1);
+          setSearchQuery("");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const selectedIndex = options.findIndex((option) => option.value === value);
+            setOpen(true);
+            setActiveIndex(selectedIndex >= 0 ? selectedIndex : event.key === "ArrowDown" ? 0 : options.length - 1);
+          }
+        }}
+        ref={triggerRef}
+        type="button"
+      >
+        <span>{selectedOption?.label ?? "Select an option"}</span>
+        <ChevronDown aria-hidden="true" size={14} />
+      </button>
+      {open && (
+        <div className="styled-dropdown-menu">
+          {searchable && (
+            <label className="styled-dropdown-search">
+              <Search aria-hidden="true" size={13} />
+              <input
+                aria-autocomplete="list"
+                aria-controls={listId}
+                aria-label={`Search ${ariaLabel.toLocaleLowerCase()}`}
+                autoComplete="off"
+                autoFocus
+                onChange={(event) => {
+                  setSearchQuery(event.target.value);
+                  setActiveIndex(-1);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" && visibleOptions.length) {
+                    event.preventDefault();
+                    setActiveIndex(0);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeDropdown(true);
+                  } else if (event.key === "Enter") {
+                    event.preventDefault();
+                  }
+                }}
+                placeholder="Search products..."
+                type="search"
+                value={searchQuery}
+              />
+            </label>
+          )}
+          <div aria-label={ariaLabel} className="styled-dropdown-options" id={listId} role="listbox">
+            {visibleOptions.map((option, index) => (
+              <button
+                aria-selected={option.value === value}
+                className="styled-dropdown-option"
+                id={`${id}-option-${index}`}
+                key={option.value}
+                onClick={() => {
+                  onChange(option.value);
+                  closeDropdown(true);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    moveFocus(index, event.key === "ArrowDown" ? 1 : -1);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeDropdown(true);
+                  }
+                }}
+                role="option"
+                type="button"
+              >
+                <span>{option.label}</span>
+                {option.value === value && <Check aria-hidden="true" size={13} />}
+              </button>
+            ))}
+            {visibleOptions.length === 0 && <span className="styled-dropdown-empty">No matching products found.</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WaiterNameDropdown({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const normalizedValue = value.trim().toLocaleLowerCase();
+  const matchingOptions = options.filter((option) =>
+    option.toLocaleLowerCase().includes(normalizedValue),
+  );
+  const hasExactMatch = options.some(
+    (option) => option.toLocaleLowerCase() === normalizedValue,
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !dropdownRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [open]);
+
+  function chooseWaiter(name: string) {
+    onChange(name);
+    setOpen(false);
+  }
+
+  return (
+    <div className="waiter-dropdown" ref={dropdownRef}>
+      <div className="waiter-dropdown-control">
+        <input
+          aria-autocomplete="list"
+          aria-controls="saved-waiter-options"
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          autoComplete="off"
+          disabled={disabled}
+          onChange={(event) => {
+            onChange(event.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setOpen(false);
+          }}
+          placeholder="Select or enter a name"
+          role="combobox"
+          value={value}
+        />
+        <button
+          aria-label={open ? "Hide waiter names" : "Show saved waiter names"}
+          className="waiter-dropdown-toggle"
+          disabled={disabled}
+          onClick={() => setOpen((current) => !current)}
+          type="button"
+        >
+          <ChevronDown size={14} />
+        </button>
+      </div>
+      {open && !disabled && (
+        <div
+          className="waiter-dropdown-menu"
+          id="saved-waiter-options"
+          role="listbox"
+        >
+          {matchingOptions.map((option) => (
+            <button
+              aria-selected={option === value}
+              className="waiter-dropdown-option"
+              key={option}
+              onClick={() => chooseWaiter(option)}
+              role="option"
+              type="button"
+            >
+              <span>{option}</span>
+              <small>Saved waiter</small>
+            </button>
+          ))}
+          {value.trim() && !hasExactMatch && (
+            <button
+              aria-selected="false"
+              className="waiter-dropdown-option waiter-dropdown-new"
+              onClick={() => chooseWaiter(value.trim())}
+              role="option"
+              type="button"
+            >
+              <span>Use “{value.trim()}”</span>
+              <small>New waiter name</small>
+            </button>
+          )}
+          {matchingOptions.length === 0 && !value.trim() && (
+            <span className="waiter-dropdown-empty">
+              New waiter names are saved with the order.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TransactionTable({
   sales,
   onView,
   onPrint,
   onMarkPaid,
   markingSaleInvoices = [],
+  showPayment = true,
 }: {
   sales: Sale[];
   onView: (sale: Sale) => void;
   onPrint: (sale: Sale) => void;
   onMarkPaid?: (sale: Sale) => void;
   markingSaleInvoices?: string[];
+  showPayment?: boolean;
 }) {
   return (
-    <div className="transactions-table">
-      <div className="transaction-head"><span>INVOICE</span><span>DATE & TIME</span><span>CUSTOMER / SERVICE</span><span>AMOUNT</span><span>STATUS</span><span>PAYMENT</span><span>ACTIONS</span></div>
+    <div className={`transactions-table${showPayment ? "" : " transactions-table-no-payment"}`}>
+      <div className="transaction-head"><span>INVOICE</span><span>DATE & TIME</span><span>CUSTOMER / SERVICE</span><span>AMOUNT</span><span>STATUS</span>{showPayment && <span>PAYMENT</span>}<span>ACTIONS</span></div>
       {sales.map((sale) => (
         <div className="transaction-row" key={sale.invoice}>
           <b className="invoice-number">{sale.invoice}</b>
@@ -2071,7 +2353,7 @@ function TransactionTable({
           </span>
           <b className="transaction-amount">{money(sale.amount)}</b>
           <span className={`sale-status-badge ${sale.status}`}>{sale.status}</span>
-          <span className={`method-badge ${sale.method.toLowerCase().replace(" ", "-")}`}><span />{sale.method}</span>
+          {showPayment && <span className={`method-badge ${sale.method.toLowerCase().replace(" ", "-")}`}><span />{sale.method}</span>}
           <span className="transaction-actions">
             <button type="button" aria-label={`View ${sale.invoice}`} title="View invoice" onClick={() => onView(sale)}><FileText size={15} /></button>
             <button type="button" aria-label={`Print ${sale.invoice}`} title="Print thermal receipt" onClick={() => onPrint(sale)}><Printer size={15} /></button>
